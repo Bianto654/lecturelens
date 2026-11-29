@@ -20,7 +20,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from backend.config import get_settings
@@ -390,6 +390,16 @@ async def patch_session(
     if should_polish:
         _schedule_async_polish(sess.id)
     return out
+
+
+@app.delete("/api/sessions", status_code=204)
+def delete_all_sessions(db: Session = Depends(get_db)):
+    db.execute(delete(TranscriptSegment))
+    db.execute(delete(GlossaryTerm))
+    db.execute(delete(LectureSession))
+    db.execute(delete(Course))
+    db.commit()
+    return Response(status_code=204)
 
 
 @app.delete("/api/sessions/{session_id}", status_code=204)

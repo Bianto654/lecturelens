@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Any, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from backend.config import get_settings
 from backend.db import SessionLocal, init_db
@@ -215,6 +215,14 @@ class EmbeddedLectureLensAPI:
             if sess:
                 db.delete(sess)
                 db.commit()
+
+    def delete_all_sessions(self) -> None:
+        with SessionLocal() as db:
+            db.execute(delete(TranscriptSegment))
+            db.execute(delete(GlossaryTerm))
+            db.execute(delete(LectureSession))
+            db.execute(delete(Course))
+            db.commit()
 
     def list_captions(self, session_id: str) -> list[dict[str, Any]]:
         with SessionLocal() as db:

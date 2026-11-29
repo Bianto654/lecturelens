@@ -96,6 +96,14 @@ class LectureLensAPI:
         r = httpx.delete(f"{self.base_url}/api/sessions/{session_id}", timeout=8.0)
         r.raise_for_status()
 
+    def delete_all_sessions(self) -> None:
+        r = httpx.delete(f"{self.base_url}/api/sessions", timeout=10.0)
+        if r.status_code == 405:
+            for s in self.list_sessions():
+                self.delete_session(s["id"])
+            return
+        r.raise_for_status()
+
     def list_captions(self, session_id: str) -> list[dict[str, Any]]:
         r = httpx.get(
             f"{self.base_url}/api/sessions/{session_id}/captions", timeout=10.0

@@ -1132,7 +1132,7 @@ if st.session_state.page == "home":
             )
             seg_lbl = f'{s["caption_count"]} {"segmen" if lang == "id" else "lines"}'
             with st.container(border=True):
-                left, right = st.columns([6, 4])
+                left, right = st.columns([5.4, 4.6])
                 with left:
                     st.markdown(
                         f'<div class="fg-course-row">'
@@ -1151,7 +1151,7 @@ if st.session_state.page == "home":
                     )
                 with right:
                     st.write("")
-                    b1, b2, b3 = st.columns(3)
+                    b1, b2, b3, b4 = st.columns(4)
                     with b1:
                         if st.button("Host", key=f"h_{s['id']}", use_container_width=True):
                             navigate("host", s["id"])
@@ -1161,6 +1161,33 @@ if st.session_state.page == "home":
                     with b3:
                         if st.button("Catatan" if lang == "id" else "Notes", key=f"t_{s['id']}", use_container_width=True):
                             navigate("transcript", s["id"])
+                    with b4:
+                        if st.button(tr(lang, "btn_delete"), key=f"d_{s['id']}", use_container_width=True):
+                            api.delete_session(s["id"])
+                            if st.session_state.active_session_id == s["id"]:
+                                st.session_state.active_session_id = ""
+                            if (
+                                st.session_state.created_room
+                                and st.session_state.created_room.get("id") == s["id"]
+                            ):
+                                st.session_state.created_room = None
+                            st.rerun()
+
+        with st.expander(tr(lang, "manage_history"), expanded=False):
+            confirm_wipe = st.checkbox(
+                tr(lang, "confirm_delete_all"),
+                key="confirm_delete_all_sessions",
+            )
+            if st.button(
+                tr(lang, "btn_delete_all"),
+                type="primary",
+                disabled=not confirm_wipe,
+                use_container_width=True,
+            ):
+                api.delete_all_sessions()
+                st.session_state.active_session_id = ""
+                st.session_state.created_room = None
+                st.rerun()
 
 
 # ---------------------------------------------------------------------------
