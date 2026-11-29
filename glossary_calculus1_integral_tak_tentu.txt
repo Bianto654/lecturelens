@@ -1,0 +1,68 @@
+Integral Tak Tentu
+Indefinite Integral
+Antiturunan
+Antiderivative
+Fungsi Primitif
+Primitive Function
+Integran
+Integrand
+Konstanta Integrasi
+Constant of Integration
+Diferensial
+Differential
+Variabel Integrasi
+Variable of Integration
+Operator Integral
+Integral Operator
+Keluarga Fungsi
+Family of Functions
+Persamaan Diferensial
+Differential Equation
+Masalah Nilai Awal
+Initial Value Problem
+Kelinearan Integral
+Linearity of Integration
+Aturan Pangkat
+Power Rule
+Aturan Kelipatan Konstanta
+Constant Multiple Rule
+Aturan Penjumlahan
+Sum Rule
+Teorema Dasar Kalkulus
+Fundamental Theorem of Calculus
+Metode Substitusi
+Substitution Method
+Substitusi U
+U-Substitution
+Integral Parsial
+Integration by Parts
+Aturan LIATE
+LIATE Rule
+Substitusi Trigonometri
+Trigonometric Substitution
+Pecahan Parsial
+Partial Fractions
+Dekomposisi Pecahan Parsial
+Partial Fraction Decomposition
+Melengkapkan Kuadrat
+Completing the Square
+Fungsi Polinomial
+Polynomial Function
+Fungsi Rasional
+Rational Function
+Fungsi Trigonometri
+Trigonometric Function
+Invers Trigonometri
+Inverse Trigonometric Function
+Logaritma Natural
+Natural Logarithm
+Fungsi Eksponensial
+Exponential Function
+Fungsi Hiperbolik
+Hyperbolic Function
+Nilai Mutlak
+Absolute Value
+Kontinuitas
+Continuity
+Turunan
+Derivative
