@@ -92,6 +92,21 @@ _HOST_MIC_CSS = """
 .ll-pill-warn { background: #fef3c7; color: #92400e; }
 .ll-pill-err  { background: #fee2e2; color: #991b1b; }
 .ll-pill-blue { background: #fff7f2; color: #333333; border: 1px solid #ffe0cc; }
+.ll-pill-green { background: #ecfdf5; color: #166534; border: 1px solid #bbf7d0; }
+.ll-pill-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; background: #ffffff; color: #333333; border: 1px solid #ffe0cc; }
+.ll-kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #fff7f2;
+  border: 1px solid #ffe0cc;
+  color: #666666;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
 
 .ll-dot {
   width: 8px;
@@ -238,6 +253,11 @@ _HOST_MIC_CSS = """
   background: linear-gradient(180deg, #f77e23, #ef4444);
   animation: llWave 0.85s ease-in-out infinite alternate;
 }
+.ll-wave.real-meter .ll-bar {
+  background: linear-gradient(180deg, #f77e23, #ef4444);
+  animation: none !important;
+  transition: height 65ms ease-out;
+}
 .ll-wave.active .ll-bar:nth-child(2) { animation-delay: 0.15s; }
 .ll-wave.active .ll-bar:nth-child(3) { animation-delay: 0.30s; }
 .ll-wave.active .ll-bar:nth-child(4) { animation-delay: 0.10s; }
@@ -341,7 +361,10 @@ _HOST_MIC_HTML = """
       </span>
       <span class="ll-win-title">Live Classroom Audio Studio</span>
     </span>
-    <span class="ll-win-sub">Real-time Captioning</span>
+    <span class="ll-pills" style="gap:6px;">
+      <span id="timerPill" class="ll-pill ll-pill-mono" style="padding:3px 10px;font-size:11.5px;">00:00</span>
+      <span id="countPill" class="ll-pill ll-pill-blue" style="padding:3px 10px;font-size:11.5px;">0 lines</span>
+    </span>
   </div>
   <div class="ll-mic-card">
     <div class="ll-top-row">
@@ -350,10 +373,15 @@ _HOST_MIC_HTML = """
           <span class="ll-dot"></span>
           <span id="stateText">Siap</span>
         </span>
+        <span id="levelPill" class="ll-pill ll-pill-mono" style="display:none;padding:5px 11px;font-size:11.5px;">Mic 0%</span>
+        <span id="wakePill" class="ll-pill ll-pill-green" style="display:none;padding:5px 11px;font-size:11.5px;">Screen Awake</span>
       </div>
-      <div class="ll-lang-toggle" role="group" aria-label="Speech language">
-        <button id="langId" class="ll-lang-btn active" type="button">ID</button>
-        <button id="langEn" class="ll-lang-btn" type="button">EN</button>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="ll-kbd" id="kbdHint">Space: Mic</span>
+        <div class="ll-lang-toggle" role="group" aria-label="Speech language">
+          <button id="langId" class="ll-lang-btn active" type="button">ID</button>
+          <button id="langEn" class="ll-lang-btn" type="button">EN</button>
+        </div>
       </div>
     </div>
 
@@ -396,6 +424,11 @@ export default function(component) {
 
   const q = (id) => parentElement.querySelector('#' + id);
   const statePill = q('statePill');
+  const timerPill = q('timerPill');
+  const countPill = q('countPill');
+  const levelPill = q('levelPill');
+  const wakePill  = q('wakePill');
+  const kbdHint   = q('kbdHint');
   const langIdBtn = q('langId');
   const langEnBtn = q('langEn');
   const micRing   = q('micRing');
@@ -403,6 +436,7 @@ export default function(component) {
   const heroLabel = q('heroLabel');
   const heroSub   = q('heroSub');
   const waveEl    = q('wave');
+  const bars      = Array.from(waveEl ? waveEl.querySelectorAll('.ll-bar') : []);
   const interimEl = q('interimBox');
   const errBox    = q('errBox');
   const btnDemo   = q('btnDemo');
@@ -411,7 +445,14 @@ export default function(component) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 
-  // Persist SpeechRecognition controller across Streamlit reruns so mic NEVER drops!
+  function fmtDur(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const mm = String(Math.floor(s / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    return mm + ':' + ss;
+  }
+
+  // Persist SpeechRecognition, Wake Lock, Timer & Real Audio Meter across Streamlit reruns
   if (!window.__LL_MIC || window.__LL_MIC.sessionId !== sessionId) {
     if (window.__LL_MIC && window.__LL_MIC.stopAll) {
       try { window.__LL_MIC.stopAll(); } catch (e) {}
@@ -425,19 +466,136 @@ export default function(component) {
       pendingInterim: '',
       lastError: '',
       failCount: 0,
+      elapsedSec: 0,
+      timerId: null,
+      wakeLock: null,
+      wakeActive: false,
+      audioCtx: null,
+      mediaStream: null,
+      analyser: null,
+      meterRaf: null,
+      hasRealMeter: false,
+      currentLevel: 0,
       emit: null,
       syncUi: null,
+      stopMeter() {
+        if (this.meterRaf) { cancelAnimationFrame(this.meterRaf); this.meterRaf = null; }
+        if (this.mediaStream) {
+          try { this.mediaStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+          this.mediaStream = null;
+        }
+        if (this.audioCtx) {
+          try { this.audioCtx.close(); } catch (e) {}
+          this.audioCtx = null;
+        }
+        this.analyser = null;
+        this.hasRealMeter = false;
+        this.currentLevel = 0;
+      },
+      releaseWakeLock() {
+        if (this.wakeLock) {
+          try { this.wakeLock.release(); } catch (e) {}
+          this.wakeLock = null;
+        }
+        this.wakeActive = false;
+      },
       stopAll() {
         this.active = false;
         if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
+        if (this.timerId) { clearInterval(this.timerId); this.timerId = null; }
         if (this.rec) {
           try { this.rec.onend = null; this.rec.onerror = null; this.rec.abort(); } catch (e) {}
           this.rec = null;
         }
+        this.stopMeter();
+        this.releaseWakeLock();
       }
     };
   }
   const ctrl = window.__LL_MIC;
+
+  async function acquireWakeLock() {
+    if (!('wakeLock' in navigator) || !ctrl.active) return;
+    try {
+      ctrl.wakeLock = await navigator.wakeLock.request('screen');
+      ctrl.wakeActive = true;
+      ctrl.wakeLock.addEventListener('release', () => {
+        ctrl.wakeActive = false;
+        if (ctrl.syncUi) ctrl.syncUi();
+      });
+      if (ctrl.syncUi) ctrl.syncUi();
+    } catch (e) {
+      ctrl.wakeActive = false;
+    }
+  }
+
+  async function startRealMeter() {
+    if (ctrl.analyser || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!ctrl.active) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      const src = ctx.createMediaStreamSource(stream);
+      const an = ctx.createAnalyser();
+      an.fftSize = 64;
+      an.smoothingTimeConstant = 0.72;
+      src.connect(an);
+      ctrl.mediaStream = stream;
+      ctrl.audioCtx = ctx;
+      ctrl.analyser = an;
+      ctrl.hasRealMeter = true;
+      const dataArr = new Uint8Array(an.frequencyBinCount);
+
+      const tick = () => {
+        if (!ctrl.active || !ctrl.analyser) return;
+        ctrl.analyser.getByteFrequencyData(dataArr);
+        let sum = 0;
+        for (let i = 0; i < dataArr.length; i++) sum += dataArr[i];
+        const avg = sum / Math.max(1, dataArr.length);
+        ctrl.currentLevel = Math.min(100, Math.round((avg / 145) * 100));
+        if (ctrl.paintBars) ctrl.paintBars(dataArr, ctrl.currentLevel);
+        ctrl.meterRaf = requestAnimationFrame(tick);
+      };
+      ctrl.meterRaf = requestAnimationFrame(tick);
+      if (ctrl.syncUi) ctrl.syncUi();
+    } catch (e) {
+      // Fall back silently to CSS pulse wave if getUserMedia is blocked
+      ctrl.hasRealMeter = false;
+    }
+  }
+
+  function startTimer() {
+    if (ctrl.timerId) return;
+    ctrl.timerId = setInterval(() => {
+      if (!ctrl.active) return;
+      ctrl.elapsedSec += 1;
+      if (ctrl.updateTimer) ctrl.updateTimer();
+    }, 1000);
+  }
+
+  ctrl.updateTimer = () => {
+    if (timerPill) timerPill.textContent = fmtDur(ctrl.elapsedSec);
+  };
+
+  ctrl.paintBars = (freqData, levelPct) => {
+    if (!waveEl || !bars.length) return;
+    waveEl.classList.add('real-meter');
+    waveEl.classList.remove('active');
+    const idxs = [2, 4, 6, 8, 10, 12, 14];
+    bars.forEach((bar, i) => {
+      const val = freqData[idxs[i] % freqData.length] || 0;
+      const h = Math.max(7, Math.min(28, Math.round(7 + (val / 255) * 23)));
+      bar.style.height = h + 'px';
+    });
+    if (levelPill) {
+      levelPill.style.display = 'inline-flex';
+      levelPill.textContent = 'Mic ' + levelPct + '%';
+    }
+  };
 
   // Always point ctrl.emit to the latest mounted Streamlit setTriggerValue
   ctrl.emit = (name, payload) => {
@@ -450,14 +608,30 @@ export default function(component) {
 
     btnDemo.textContent = isId ? 'Kirim 1 Baris Demo' : 'Send 1 Demo Line';
     btnEnd.textContent  = isId ? 'Akhiri Sesi' : 'End Session';
+    if (kbdHint) kbdHint.textContent = isId ? 'Spasi: Mic' : 'Space: Mic';
+    if (timerPill) timerPill.textContent = fmtDur(ctrl.elapsedSec);
+    if (countPill) {
+      const cnt = Number(cfg.caption_count || 0);
+      countPill.textContent = cnt + ' ' + (isId ? 'segmen' : 'lines');
+    }
+    if (wakePill) {
+      wakePill.style.display = ctrl.wakeActive ? 'inline-flex' : 'none';
+      wakePill.textContent = isId ? 'Layar Tetap Aktif' : 'Screen Awake';
+    }
 
     if (ctrl.active) {
       micRing.classList.add('listening');
       micBtn.classList.add('listening');
-      waveEl.classList.add('active');
+      if (ctrl.hasRealMeter) {
+        waveEl.classList.add('real-meter');
+        waveEl.classList.remove('active');
+      } else {
+        waveEl.classList.remove('real-meter');
+        waveEl.classList.add('active');
+      }
       statePill.className = 'll-pill ll-pill-live';
       statePill.innerHTML = '<span class="ll-dot ll-dot-pulse"></span><span>' + (isId ? 'MENDENGARKAN' : 'LISTENING') + '</span>';
-      heroLabel.textContent = isId ? 'Sedang Mendengarkan... (Tap untuk Jeda)' : 'Listening... (Tap to Pause)';
+      heroLabel.textContent = isId ? 'Sedang Mendengarkan... (Tap / Spasi untuk Jeda)' : 'Listening... (Tap or Space to Pause)';
       heroSub.textContent = isId
         ? 'Berbicaralah dengan jelas. Setiap kalimat otomatis diproses glosarium & rumus lalu dikirim ke mahasiswa.'
         : 'Speak clearly. Each sentence is automatically processed with glossary & formulas and sent live.';
@@ -465,12 +639,15 @@ export default function(component) {
       micRing.classList.remove('listening');
       micBtn.classList.remove('listening');
       waveEl.classList.remove('active');
+      waveEl.classList.remove('real-meter');
+      bars.forEach(b => { b.style.height = '7px'; });
+      if (levelPill) levelPill.style.display = 'none';
       statePill.className = 'll-pill ll-pill-idle';
       statePill.innerHTML = '<span class="ll-dot"></span><span>' + (isId ? 'SIAP / DIJEDA' : 'READY / PAUSED') + '</span>';
       heroLabel.textContent = isId ? 'Tap Mikrofon untuk Mulai Bicara' : 'Tap Microphone to Start Speaking';
       heroSub.textContent = isId
-        ? 'Ketuk tombol bulat di atas untuk mulai transkripsi langsung (Chrome / Edge / Safari).'
-        : 'Tap the large round button above to start live speech captioning (Chrome / Edge / Safari).';
+        ? 'Ketuk tombol bulat di atas atau tekan Spasi untuk mulai transkripsi langsung (Chrome / Edge / Safari).'
+        : 'Tap the large round button above or press Space to start live captioning (Chrome / Edge / Safari).';
     }
 
     if (ctrl.pendingInterim) {
@@ -606,7 +783,7 @@ export default function(component) {
     }
   }
 
-  micBtn.onclick = () => {
+  function toggleMic() {
     if (ctrl.active) {
       if (ctrl.pendingInterim) commitFinal(ctrl.pendingInterim, 0.86);
       ctrl.stopAll();
@@ -619,8 +796,36 @@ export default function(component) {
       ctrl.emit('action', { type: 'resume', ts: Date.now() });
       renderUi();
       launchRecognition();
+      acquireWakeLock();
+      startRealMeter();
+      startTimer();
+    }
+  }
+  micBtn.onclick = toggleMic;
+
+  // Re-acquire Wake Lock if host switches tabs and returns while live
+  if (window.__LL_VIS_HANDLER) {
+    document.removeEventListener('visibilitychange', window.__LL_VIS_HANDLER);
+  }
+  window.__LL_VIS_HANDLER = () => {
+    if (document.visibilityState === 'visible' && ctrl.active) {
+      acquireWakeLock();
     }
   };
+  document.addEventListener('visibilitychange', window.__LL_VIS_HANDLER);
+
+  // Spacebar shortcut to toggle live microphone (safe when typing in inputs/textareas)
+  if (window.__LL_KEY_HANDLER) {
+    window.removeEventListener('keydown', window.__LL_KEY_HANDLER);
+  }
+  window.__LL_KEY_HANDLER = (ev) => {
+    if (ev.code !== 'Space' || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ev.target && ev.target.isContentEditable)) return;
+    ev.preventDefault();
+    toggleMic();
+  };
+  window.addEventListener('keydown', window.__LL_KEY_HANDLER);
 
   langIdBtn.onclick = () => {
     if (ctrl.lang === 'id-ID') return;
@@ -871,9 +1076,11 @@ def mount_host_mic_console(
     session_id: str,
     speech_lang: str,
     ui_lang: str = "id",
+    caption_count: int = 0,
 ) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
     """
-    Mounts the huge tactile bidirectional Host Microphone console.
+    Mounts the huge tactile bidirectional Host Microphone console with real mic volume
+    bars, Screen Wake Lock, live session timer, and Spacebar toggle.
     Returns `(utterance_payload, action_payload)` triggered from browser JS.
     """
     res = _host_mic_component(
@@ -882,6 +1089,7 @@ def mount_host_mic_console(
             "session_id": session_id,
             "speech_lang": speech_lang,
             "ui_lang": ui_lang,
+            "caption_count": caption_count,
         },
         on_utterance_change=lambda: None,
         on_action_change=lambda: None,

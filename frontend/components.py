@@ -92,16 +92,55 @@ SHARED_STYLES = """
     display: flex; justify-content: space-between; align-items: center;
     font-size: 11px; color: var(--muted); margin-bottom: 6px; font-family: 'JetBrains Mono', monospace;
   }
+  body.dyslexia {
+    --bg: #fdfaf3;
+    --panel: #f7efe0;
+    --card-row: #fffdf7;
+  }
+  body.dark.dyslexia {
+    --bg: #141820;
+    --panel: #1c222d;
+    --card-row: #181e28;
+  }
+  body.dyslexia .stream {
+    letter-spacing: 0.045em;
+    word-spacing: 0.14em;
+  }
+  body.dyslexia .cap-item {
+    line-height: 1.95;
+  }
   .glossary-chip {
     display: inline; padding: 2px 8px; border-radius: 7px;
     background: var(--brand-soft); border-bottom: 2px solid var(--brand); font-weight: 600;
-    color: var(--brand);
+    color: var(--brand); cursor: pointer; transition: background 0.14s ease, transform 0.12s ease;
   }
+  .glossary-chip:hover { filter: brightness(0.96); }
   .formula-chip {
     display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px;
     padding: 4px 11px; margin: 3px 4px; border-radius: 10px;
     background: var(--formula-bg); border: 1.5px solid var(--formula-border);
-    vertical-align: middle;
+    vertical-align: middle; cursor: pointer; transition: transform 0.12s ease, box-shadow 0.14s ease;
+  }
+  .formula-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(247, 126, 35, 0.2); }
+  .ll-toast {
+    position: fixed; right: 16px; bottom: 16px; z-index: 99;
+    padding: 8px 14px; border-radius: 10px; background: #222226; color: #ffffff;
+    font-size: 12px; font-weight: 600; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+    opacity: 0; pointer-events: none; transform: translateY(8px);
+    transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+  .ll-toast.show { opacity: 1; transform: translateY(0); }
+  .gloss-pop {
+    display: none; padding: 11px 16px; background: var(--panel);
+    border-top: 1.5px solid var(--brand); color: var(--text);
+    font-size: 13px; line-height: 1.55;
+    align-items: flex-start; justify-content: space-between; gap: 12px;
+  }
+  .gloss-pop.show { display: flex; }
+  .gloss-pop-term { font-weight: 700; color: var(--brand); margin-bottom: 2px; font-size: 13.5px; }
+  .gloss-pop-close {
+    border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+    border-radius: 8px; padding: 3px 9px; font-size: 11.5px; font-weight: 600; cursor: pointer; flex-shrink: 0;
   }
   .formula-orig { font-size: 0.78em; font-style: italic; color: var(--muted); }
   .auto-tag {
@@ -150,14 +189,15 @@ function renderSegmentsHtml(cap, autoLabel) {
   return segs.map(seg => {
     if (seg.type === 'text') return escHtml(seg.text);
     if (seg.type === 'glossary') {
-      const tip = seg.was_corrected ? ' title="Matched from: ' + escHtml(seg.original) + '"' : '';
-      return '<span class="glossary-chip"' + tip + '>' + escHtml(seg.matched_term || seg.text) + '</span>';
+      const term = seg.matched_term || seg.text || '';
+      const tip = seg.was_corrected ? ' title="Matched from: ' + escHtml(seg.original) + ' (click for info)"' : ' title="Click for quick explanation"';
+      return '<span class="glossary-chip" role="button" tabindex="0" data-term="' + escHtml(term) + '"' + tip + '>' + escHtml(term) + '</span>';
     }
     if (seg.type === 'unclear') {
       return '<span class="unclear-tag">[unclear]</span>';
     }
     if (seg.type === 'formula') {
-      return '<span class="formula-chip">'
+      return '<span class="formula-chip" role="button" tabindex="0" data-latex="' + escHtml(seg.latex) + '" title="Click to copy LaTeX">'
         + '<span class="formula-orig">&ldquo;' + escHtml(seg.original_text) + '&rdquo;</span>'
         + '<span>&rarr;</span>'
         + '<span>' + renderLatex(seg.latex) + '</span>'
@@ -166,6 +206,89 @@ function renderSegmentsHtml(cap, autoLabel) {
     }
     return escHtml(seg.text || '');
   }).join('');
+}
+
+let __toastTimer = null;
+function showMiniToast(msg) {
+  let el = document.getElementById('llToast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'llToast';
+    el.className = 'll-toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add('show');
+  if (__toastTimer) clearTimeout(__toastTimer);
+  __toastTimer = setTimeout(() => el.classList.remove('show'), 1850);
+}
+
+async function copyTextSafe(txt) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(txt);
+      return true;
+    }
+  } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    return true;
+  } catch (e) { return false; }
+}
+
+function bindInteractiveChips(containerEl, defsMap, isId, popEl) {
+  if (!containerEl) return;
+  containerEl.addEventListener('click', async (ev) => {
+    const fChip = ev.target.closest('.formula-chip');
+    if (fChip) {
+      const latex = fChip.getAttribute('data-latex') || '';
+      if (latex) {
+        await copyTextSafe(latex);
+        showMiniToast(isId ? 'LaTeX disalin: ' + latex : 'LaTeX copied: ' + latex);
+      }
+      return;
+    }
+    const gChip = ev.target.closest('.glossary-chip');
+    if (gChip && popEl) {
+      const term = gChip.getAttribute('data-term') || '';
+      const defn = (defsMap && defsMap[term.toLowerCase()]) || (
+        isId
+          ? 'Istilah glosarium mata kuliah yang ditandai otomatis pada sesi ini.'
+          : 'Course glossary term highlighted automatically in this session.'
+      );
+      popEl.querySelector('.gloss-pop-term').textContent = term;
+      popEl.querySelector('.gloss-pop-desc').textContent = defn;
+      popEl.classList.add('show');
+    }
+  });
+}
+
+function initStudentWakeLock(badgeEl, isId) {
+  let lock = null;
+  async function req() {
+    if (!('wakeLock' in navigator)) return;
+    try {
+      lock = await navigator.wakeLock.request('screen');
+      if (badgeEl) {
+        badgeEl.style.display = 'inline-flex';
+        badgeEl.textContent = isId ? 'Layar Aktif' : 'Awake';
+      }
+      lock.addEventListener('release', () => {
+        if (badgeEl) badgeEl.style.display = 'none';
+      });
+    } catch (e) {}
+  }
+  req();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') req();
+  });
 }
 
 function fmtTime(tsMs) {
@@ -353,6 +476,9 @@ function connectWs() {{
         const idx = captions.findIndex(c => c.seq === msg.caption.seq);
         if (idx >= 0) captions[idx] = msg.caption; else captions.push(msg.caption);
         interimText = '';
+        renderStream();
+      }} else if (msg.type === 'caption_deleted' && typeof msg.seq === 'number') {{
+        captions = captions.filter(c => c.seq !== msg.seq);
         renderStream();
       }} else if (msg.type === 'interim') {{
         interimText = msg.text || '';
@@ -584,12 +710,18 @@ def render_student_live_console(
     http_base_url: str,
     student_id: str,
     ui_lang: str = "id",
+    glossary_defs: dict[str, str] | None = None,
+    force_dark: bool | None = None,
+    tall_mode: bool = False,
 ) -> None:
     """
     High-contrast, zero-flicker mobile-first Student Caption Screen powered by
-    FastAPI WebSockets + KaTeX.
+    FastAPI WebSockets + KaTeX, with Wake Lock, wide reading spacing, tap-to-copy LaTeX,
+    tap-to-explain glossary popovers, and paused unread badge.
     """
     is_id = ui_lang == "id"
+    stream_h = 620 if tall_mode else 460
+    comp_h = 740 if tall_mode else 585
     cfg = {
         "sessionId": session["id"],
         "studentId": student_id,
@@ -598,6 +730,8 @@ def render_student_live_console(
         "isId": is_id,
         "courseTitle": session["course_title"],
         "topic": session["topic"],
+        "glossaryDefs": glossary_defs or {},
+        "forceDark": force_dark,
     }
 
     html = f"""<!doctype html>
@@ -608,11 +742,13 @@ def render_student_live_console(
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
       <span id="liveBadge" class="badge badge-err">LIVE</span>
       <span id="connBadge" class="badge badge-warn">{'Menghubungkan...' if is_id else 'Connecting...'}</span>
+      <span id="wakeBadge" class="badge badge-ok" style="display:none;">{'Layar Aktif' if is_id else 'Awake'}</span>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
       <button id="btnFontDec" class="btn" type="button" aria-label="Decrease font">A-</button>
       <span id="fontLabel" style="font-size:12px;font-weight:700;min-width:26px;text-align:center;color:var(--text);">M</span>
       <button id="btnFontInc" class="btn" type="button" aria-label="Increase font">A+</button>
+      <button id="btnSpace" class="btn" type="button" title="Wide dyslexia-friendly spacing">{'Spasi Lebar' if is_id else 'Wide Spacing'}</button>
       <button id="btnScroll" class="btn" type="button">{'Jeda Gulir' if is_id else 'Pause Scroll'}</button>
       <button id="btnTheme" class="btn" type="button">{'Gelap' if is_id else 'Dark'}</button>
     </div>
@@ -631,11 +767,19 @@ def render_student_live_console(
   </div>
 
   <div style="position:relative;">
-    <div id="stream" class="stream" style="height:460px;font-size:21px;" role="log" aria-live="polite"></div>
+    <div id="stream" class="stream" style="height:{stream_h}px;font-size:21px;" role="log" aria-live="polite"></div>
     <button id="jumpBtn" class="btn btn-primary" type="button"
       style="display:none;position:absolute;right:16px;bottom:16px;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,0.2);">
       {'Ke teks terbaru' if is_id else 'Jump to latest'}
     </button>
+  </div>
+
+  <div id="glossPop" class="gloss-pop">
+    <div>
+      <div class="gloss-pop-term"></div>
+      <div class="gloss-pop-desc"></div>
+    </div>
+    <button id="glossClose" class="gloss-pop-close" type="button">{'Tutup' if is_id else 'Close'}</button>
   </div>
 </div>
 
@@ -651,8 +795,10 @@ const SIZES = [
 
 let fontIdx = Number(localStorage.getItem('ll_py_font') || 1);
 if (isNaN(fontIdx) || fontIdx < 0 || fontIdx >= SIZES.length) fontIdx = 1;
-let dark = localStorage.getItem('ll_py_dark') === '1';
+let dark = CFG.forceDark !== null ? Boolean(CFG.forceDark) : (localStorage.getItem('ll_py_dark') === '1');
+let wideSpace = localStorage.getItem('ll_py_wide') === '1';
 let autoScroll = true;
+let unreadCount = 0;
 let captions = [];
 let interimText = '';
 let ws = null;
@@ -660,34 +806,53 @@ let ws = null;
 const streamEl = document.getElementById('stream');
 const connBadge = document.getElementById('connBadge');
 const liveBadge = document.getElementById('liveBadge');
+const wakeBadge = document.getElementById('wakeBadge');
 const lostBanner = document.getElementById('lostBanner');
 const endedPanel = document.getElementById('endedPanel');
 const jumpBtn = document.getElementById('jumpBtn');
 const btnScroll = document.getElementById('btnScroll');
 const btnTheme = document.getElementById('btnTheme');
+const btnSpace = document.getElementById('btnSpace');
 const fontLabel = document.getElementById('fontLabel');
+const glossPop = document.getElementById('glossPop');
+
+document.getElementById('glossClose').onclick = () => glossPop.classList.remove('show');
+bindInteractiveChips(streamEl, CFG.glossaryDefs || {{}}, CFG.isId, glossPop);
+initStudentWakeLock(wakeBadge, CFG.isId);
 
 function applyPrefs() {{
   document.body.classList.toggle('dark', dark);
+  document.body.classList.toggle('dyslexia', wideSpace);
   btnTheme.textContent = dark
     ? (CFG.isId ? 'Terang' : 'Light')
     : (CFG.isId ? 'Gelap' : 'Dark');
+  btnSpace.classList.toggle('btn-primary', wideSpace);
   streamEl.style.fontSize = SIZES[fontIdx].px + 'px';
   fontLabel.textContent = SIZES[fontIdx].label;
   localStorage.setItem('ll_py_font', String(fontIdx));
   localStorage.setItem('ll_py_dark', dark ? '1' : '0');
+  localStorage.setItem('ll_py_wide', wideSpace ? '1' : '0');
 }}
 applyPrefs();
 
 document.getElementById('btnFontDec').onclick = () => {{ if (fontIdx > 0) {{ fontIdx--; applyPrefs(); }} }};
 document.getElementById('btnFontInc').onclick = () => {{ if (fontIdx < SIZES.length - 1) {{ fontIdx++; applyPrefs(); }} }};
 btnTheme.onclick = () => {{ dark = !dark; applyPrefs(); }};
+btnSpace.onclick = () => {{ wideSpace = !wideSpace; applyPrefs(); }};
 
 function updateScrollUi() {{
   btnScroll.textContent = autoScroll
     ? (CFG.isId ? 'Jeda Gulir' : 'Pause Scroll')
     : (CFG.isId ? 'Lanjut Gulir' : 'Resume Scroll');
-  jumpBtn.style.display = autoScroll ? 'none' : 'inline-flex';
+  if (autoScroll) {{
+    unreadCount = 0;
+    jumpBtn.style.display = 'none';
+  }} else {{
+    jumpBtn.textContent = unreadCount > 0
+      ? (CFG.isId ? unreadCount + ' baris baru ↓' : unreadCount + ' new lines ↓')
+      : (CFG.isId ? 'Ke teks terbaru ↓' : 'Jump to latest ↓');
+    jumpBtn.style.display = 'inline-flex';
+  }}
 }}
 
 btnScroll.onclick = () => {{
@@ -767,8 +932,16 @@ function connectWs() {{
         renderStream();
       }} else if (msg.type === 'caption' && msg.caption) {{
         const idx = captions.findIndex(c => c.seq === msg.caption.seq);
-        if (idx >= 0) captions[idx] = msg.caption; else captions.push(msg.caption);
+        if (idx >= 0) {{
+          captions[idx] = msg.caption;
+        }} else {{
+          captions.push(msg.caption);
+          if (!autoScroll) {{ unreadCount += 1; updateScrollUi(); }}
+        }}
         interimText = '';
+        renderStream();
+      }} else if (msg.type === 'caption_deleted' && typeof msg.seq === 'number') {{
+        captions = captions.filter(c => c.seq !== msg.seq);
         renderStream();
       }} else if (msg.type === 'interim') {{
         interimText = msg.text || '';
@@ -791,18 +964,22 @@ setInterval(() => {{ if (ws && ws.readyState === 1) ws.send('ping'); }}, 18000);
 </script>
 </body></html>
 """
-    components.html(html, height=575, scrolling=False)
+    components.html(html, height=comp_h, scrolling=False)
 
 
 def render_katex_transcript_list(
     captions: list[dict],
     ui_lang: str = "id",
     student_mode: bool = False,
+    glossary_defs: dict[str, str] | None = None,
+    force_dark: bool | None = None,
+    tall_mode: bool = False,
 ) -> None:
     """
-    Renders transcript rows with KaTeX formulas, glossary highlights, and [unclear] pills.
-    When `student_mode=True`, adds high-contrast Font Size (A-/A+), Light/Dark toggle,
-    and auto-scroll to newest line at the bottom.
+    Renders transcript rows with KaTeX formulas (tap to copy LaTeX), interactive
+    glossary highlights (tap for quick definition), and [unclear] pills.
+    When `student_mode=True`, adds high-contrast Font Size (A-/A+), Wide Spacing,
+    Light/Dark toggle, Screen Wake Lock, and auto-scroll.
     """
     auto_label = "otomatis" if ui_lang == "id" else "automatic"
     is_id = ui_lang == "id"
@@ -811,18 +988,23 @@ def render_katex_transcript_list(
         "autoLabel": auto_label,
         "studentMode": student_mode,
         "isId": is_id,
+        "glossaryDefs": glossary_defs or {},
+        "forceDark": force_dark,
     }
-    est_height = 510 if student_mode else max(240, min(620, 96 * max(1, len(captions))))
+    base_h = 660 if (student_mode and tall_mode) else (535 if student_mode else max(250, min(640, 102 * max(1, len(captions)))))
+    stream_h = (570 if tall_mode else 445) if student_mode else (base_h - 40)
     controls_html = (
         f"""
         <div class="toolbar">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="badge badge-brand">{len(captions)} {'baris teks' if is_id else 'caption lines'}</span>
+            <span id="wakeBadge" class="badge badge-ok" style="display:none;">{'Layar Aktif' if is_id else 'Awake'}</span>
           </div>
-          <div style="display:flex;gap:6px;align-items:center;">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <button id="fDec" class="btn" type="button" aria-label="Decrease font">A-</button>
             <span id="fLbl" style="font-size:12px;font-weight:700;min-width:26px;text-align:center;color:var(--text);">M</span>
             <button id="fInc" class="btn" type="button" aria-label="Increase font">A+</button>
+            <button id="sBtn" class="btn" type="button" aria-label="Wide spacing">{'Spasi Lebar' if is_id else 'Wide Spacing'}</button>
             <button id="tBtn" class="btn" type="button" aria-label="Toggle theme">{'Gelap' if is_id else 'Dark'}</button>
           </div>
         </div>
@@ -835,12 +1017,25 @@ def render_katex_transcript_list(
 <body>
 <div class="card">
   {controls_html}
-  <div id="list" class="stream" style="height:{440 if student_mode else est_height - 16}px;"></div>
+  <div id="list" class="stream" style="height:{stream_h}px;"></div>
+  <div id="glossPop" class="gloss-pop">
+    <div>
+      <div class="gloss-pop-term"></div>
+      <div class="gloss-pop-desc"></div>
+    </div>
+    <button id="glossClose" class="gloss-pop-close" type="button">{'Tutup' if is_id else 'Close'}</button>
+  </div>
 </div>
 <script>
 {SHARED_RENDER_JS}
 const DATA = {json.dumps(payload)};
 const root = document.getElementById('list');
+const glossPop = document.getElementById('glossPop');
+const wakeBadge = document.getElementById('wakeBadge');
+
+document.getElementById('glossClose').onclick = () => glossPop.classList.remove('show');
+bindInteractiveChips(root, DATA.glossaryDefs || {{}}, DATA.isId, glossPop);
+if (DATA.studentMode) initStudentWakeLock(wakeBadge, DATA.isId);
 
 const SIZES = [
   {{ label: 'S', px: 16 }},
@@ -850,29 +1045,35 @@ const SIZES = [
 ];
 let fIdx = Number(localStorage.getItem('ll_stu_font') || 1);
 if (isNaN(fIdx) || fIdx < 0 || fIdx >= SIZES.length) fIdx = 1;
-let dark = localStorage.getItem('ll_stu_dark') === '1';
+let dark = DATA.forceDark !== null ? Boolean(DATA.forceDark) : (localStorage.getItem('ll_stu_dark') === '1');
+let wideSpace = localStorage.getItem('ll_stu_wide') === '1';
 
 function applyVisuals() {{
+  document.body.classList.toggle('dark', dark);
+  document.body.classList.toggle('dyslexia', DATA.studentMode && wideSpace);
   if (!DATA.studentMode) {{
     root.style.fontSize = '15.5px';
     return;
   }}
-  document.body.classList.toggle('dark', dark);
   root.style.fontSize = SIZES[fIdx].px + 'px';
   const lbl = document.getElementById('fLbl');
   const tBtn = document.getElementById('tBtn');
+  const sBtn = document.getElementById('sBtn');
   if (lbl) lbl.textContent = SIZES[fIdx].label;
   if (tBtn) tBtn.textContent = dark
     ? (DATA.isId ? 'Terang' : 'Light')
     : (DATA.isId ? 'Gelap' : 'Dark');
+  if (sBtn) sBtn.classList.toggle('btn-primary', wideSpace);
   localStorage.setItem('ll_stu_font', String(fIdx));
   localStorage.setItem('ll_stu_dark', dark ? '1' : '0');
+  localStorage.setItem('ll_stu_wide', wideSpace ? '1' : '0');
 }}
 
 if (DATA.studentMode) {{
   document.getElementById('fDec').onclick = () => {{ if (fIdx > 0) {{ fIdx--; applyVisuals(); }} }};
   document.getElementById('fInc').onclick = () => {{ if (fIdx < SIZES.length - 1) {{ fIdx++; applyVisuals(); }} }};
   document.getElementById('tBtn').onclick = () => {{ dark = !dark; applyVisuals(); }};
+  document.getElementById('sBtn').onclick = () => {{ wideSpace = !wideSpace; applyVisuals(); }};
 }}
 applyVisuals();
 
@@ -889,4 +1090,58 @@ root.scrollTop = root.scrollHeight;
 </script>
 </body></html>
 """
-    components.html(html, height=est_height, scrolling=False)
+    components.html(html, height=base_h, scrolling=False)
+
+
+def render_copy_button(
+    text_to_copy: str,
+    label: str,
+    copied_label: str = "Copied!",
+    key_id: str = "copy_btn",
+) -> None:
+    """Clean one-click clipboard button styled in the LectureLens EdTech theme."""
+    html = f"""<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  * {{ box-sizing: border-box; font-family: 'Poppins', system-ui, -apple-system, sans-serif; }}
+  body {{ margin: 0; padding: 0; background: transparent; }}
+  button {{
+    width: 100%; min-height: 44px; padding: 8px 14px; border-radius: 10px;
+    border: 1px solid #ffe0cc; background: #ffffff; color: #f77e23;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(51, 51, 51, 0.06);
+    transition: all 0.14s ease;
+  }}
+  button:hover {{ background: #fff7f2; border-color: #f77e23; }}
+  button.done {{ background: #ecfdf5; border-color: #16a34a; color: #166534; }}
+</style></head>
+<body>
+<button id="b_{key_id}" type="button">{label}</button>
+<script>
+const TXT = {json.dumps(text_to_copy)};
+const btn = document.getElementById('b_{key_id}');
+btn.onclick = async () => {{
+  let ok = false;
+  try {{
+    if (navigator.clipboard && navigator.clipboard.writeText) {{
+      await navigator.clipboard.writeText(TXT);
+      ok = true;
+    }}
+  }} catch (e) {{}}
+  if (!ok) {{
+    const ta = document.createElement('textarea');
+    ta.value = TXT;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }}
+  btn.textContent = {json.dumps(copied_label)};
+  btn.classList.add('done');
+  setTimeout(() => {{
+    btn.textContent = {json.dumps(label)};
+    btn.classList.remove('done');
+  }}, 1900);
+}};
+</script>
+</body></html>"""
+    components.html(html, height=48, scrolling=False)

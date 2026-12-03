@@ -33,12 +33,14 @@ from backend.models import (
 )
 from backend.schemas import (
     CaptionOut,
+    CaptionPatch,
     CaptionSubmit,
     CourseCreate,
     CourseOut,
     FormulaAnnotation,
     GlossaryAnnotation,
     PolishResponse,
+    QuizResponse,
     SessionCreate,
     SessionOut,
     SessionPatch,
@@ -46,10 +48,14 @@ from backend.schemas import (
 )
 from backend.services.export_service import (
     build_docx_bytes,
+    build_md_bytes,
     build_pdf_bytes,
+    build_srt_bytes,
     build_txt_bytes,
+    build_vtt_bytes,
 )
 from backend.services.polish_service import run_polish_for_session_threadsafe
+from backend.services.quiz_service import generate_quiz_and_flashcards
 from backend.services.refinement_service import refine_caption
 from backend.services.stt_service import stt_service
 from backend.services.summary_service import generate_grounded_summary
@@ -380,6 +386,14 @@ async def patch_session(
                 should_polish = True
     if payload.language is not None:
         sess.language = payload.language
+    if payload.glossary is not None:
+        db.execute(delete(GlossaryTerm).where(GlossaryTerm.session_id == sess.id))
+        seen_terms: set[str] = set()
+        for raw_term in payload.glossary:
+            term = raw_term.strip()
+            if term and term.lower() not in seen_terms:
+                seen_terms.add(term.lower())
+                db.add(GlossaryTerm(session_id=sess.id, term=term))
 
     db.commit()
     db.refresh(sess)
@@ -447,6 +461,67 @@ async def submit_caption(session_id: str, payload: CaptionSubmit):
         sid, {"type": "caption", "caption": cap.model_dump()}
     )
     return cap
+
+
+@app.patch("/api/sessions/{session_id}/captions/{seq}", response_model=CaptionOut)
+async def update_caption(
+    session_id: str,
+    seq: int,
+    payload: CaptionPatch,
+    db: Session = Depends(get_db),
+):
+    sid = session_id.upper()
+    sess = db.get(LectureSession, sid)
+    if not sess:
+        raise HTTPException(status_code=404, detail="Session not found")
+    row = db.scalar(
+        select(TranscriptSegment).where(
+            TranscriptSegment.session_id == sid, TranscriptSegment.seq == seq
+        )
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Caption not found")
+
+    glossary = [g.term for g in sess.glossaries]
+    refined = await asyncio.to_thread(
+        refine_caption,
+        payload.raw_text.strip(),
+        sess.course_title,
+        sess.topic,
+        glossary,
+        row.language or sess.language,
+        1.0,
+        payload.use_gemini,
+    )
+    row.raw_text = refined.raw_text
+    row.processed_text = refined.processed_text
+    row.segments_json = json.dumps(refined.segments, ensure_ascii=False)
+    row.formulas_json = json.dumps(refined.formulas, ensure_ascii=False)
+    row.glossary_matches_json = json.dumps(refined.glossary_matches, ensure_ascii=False)
+    row.is_unclear = refined.is_unclear
+    row.refined_by = "host-edited"
+    db.commit()
+    db.refresh(row)
+
+    out = _serialize_caption(row)
+    await ws_manager.broadcast(sid, {"type": "caption", "caption": out.model_dump()})
+    return out
+
+
+@app.delete("/api/sessions/{session_id}/captions/{seq}", status_code=204)
+async def delete_caption(session_id: str, seq: int, db: Session = Depends(get_db)):
+    sid = session_id.upper()
+    row = db.scalar(
+        select(TranscriptSegment).where(
+            TranscriptSegment.session_id == sid, TranscriptSegment.seq == seq
+        )
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Caption not found")
+    db.delete(row)
+    db.commit()
+    await ws_manager.broadcast(sid, {"type": "caption_deleted", "seq": seq})
+    return Response(status_code=204)
 
 
 @app.post("/api/sessions/{session_id}/transcribe-audio", response_model=list[CaptionOut])
@@ -539,6 +614,36 @@ async def create_summary(session_id: str, db: Session = Depends(get_db)):
     db.commit()
     return SummaryResponse(
         session_id=sess.id, summary_md=summary_md, provider=provider
+    )
+
+
+@app.post("/api/sessions/{session_id}/quiz", response_model=QuizResponse)
+async def create_quiz(session_id: str, db: Session = Depends(get_db)):
+    sess = db.get(LectureSession, session_id.upper())
+    if not sess:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    rows = db.scalars(
+        select(TranscriptSegment)
+        .where(TranscriptSegment.session_id == sess.id)
+        .order_by(TranscriptSegment.seq.asc())
+    ).all()
+    captions = [_serialize_caption(r).model_dump() for r in rows]
+    glossary = [g.term for g in sess.glossaries]
+
+    res = await asyncio.to_thread(
+        generate_quiz_and_flashcards,
+        sess.course_title,
+        sess.topic,
+        glossary,
+        captions,
+        sess.language,
+    )
+    return QuizResponse(
+        session_id=sess.id,
+        questions=res.get("questions") or [],
+        flashcards=res.get("flashcards") or [],
+        provider=res.get("provider") or "local",
     )
 
 
@@ -658,6 +763,45 @@ def export_txt(session_id: str, db: Session = Depends(get_db)):
         media_type="text/plain; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="{_safe_filename(sess, "txt")}"'
+        },
+    )
+
+
+@app.get("/api/sessions/{session_id}/export/srt")
+def export_srt(session_id: str, db: Session = Depends(get_db)):
+    sess, sess_dict, captions = _load_export_bundle(session_id, db)
+    content = build_srt_bytes(sess_dict, captions)
+    return Response(
+        content=content,
+        media_type="application/x-subrip; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{_safe_filename(sess, "srt")}"'
+        },
+    )
+
+
+@app.get("/api/sessions/{session_id}/export/vtt")
+def export_vtt(session_id: str, db: Session = Depends(get_db)):
+    sess, sess_dict, captions = _load_export_bundle(session_id, db)
+    content = build_vtt_bytes(sess_dict, captions)
+    return Response(
+        content=content,
+        media_type="text/vtt; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{_safe_filename(sess, "vtt")}"'
+        },
+    )
+
+
+@app.get("/api/sessions/{session_id}/export/md")
+def export_md(session_id: str, db: Session = Depends(get_db)):
+    sess, sess_dict, captions = _load_export_bundle(session_id, db)
+    content = build_md_bytes(sess_dict, captions)
+    return Response(
+        content=content,
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{_safe_filename(sess, "md")}"'
         },
     )
 

@@ -32,6 +32,7 @@ class SessionCreate(BaseModel):
 class SessionPatch(BaseModel):
     status: Optional[SessionStatus] = None
     language: Optional[SpeechLanguage] = None
+    glossary: Optional[list[str]] = None
 
 
 class SessionOut(BaseModel):
@@ -89,9 +90,33 @@ class CaptionSubmit(BaseModel):
     use_gemini: bool = True
 
 
+class CaptionPatch(BaseModel):
+    raw_text: str = Field(min_length=1)
+    use_gemini: bool = False
+
+
 class SummaryResponse(BaseModel):
     session_id: str
     summary_md: str
+    provider: str
+
+
+class QuizQuestion(BaseModel):
+    question: str
+    options: list[str]
+    answer_index: int
+    explanation: str = ""
+
+
+class FlashcardItem(BaseModel):
+    front: str
+    back: str
+
+
+class QuizResponse(BaseModel):
+    session_id: str
+    questions: list[QuizQuestion] = Field(default_factory=list)
+    flashcards: list[FlashcardItem] = Field(default_factory=list)
     provider: str
 
 

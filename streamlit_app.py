@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import datetime
 import io
+from pathlib import Path
 import re
 import uuid
 from urllib.parse import parse_qs, urlparse
@@ -11,6 +12,12 @@ import qrcode
 import streamlit as st
 from dotenv import load_dotenv
 
+from backend.services.export_service import (
+    build_flashcards_csv_bytes,
+    build_markdown_str,
+    extract_unique_formulas,
+)
+from backend.services.quiz_service import build_glossary_definitions_map
 from frontend.api_client import (
     get_api_client,
     get_backend_http_url,
@@ -20,16 +27,21 @@ from frontend.api_client import (
 )
 from frontend.bidi_mic import mount_host_mic_console, mount_room_qr_card
 from frontend.components import (
+    render_copy_button,
     render_host_live_console,
     render_katex_transcript_list,
     render_student_live_console,
 )
 from frontend.i18n import tr
+from frontend.presets import GLOSSARY_PRESETS
 
 load_dotenv()
 
+_ICON_PATH = Path(__file__).resolve().parent / "frontend" / "assets" / "integral_lens_icon.png"
+
 st.set_page_config(
     page_title="LectureLens — Teks Kuliah Langsung",
+    page_icon=str(_ICON_PATH) if _ICON_PATH.exists() else None,
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -688,6 +700,18 @@ if "last_action_ts" not in st.session_state:
     st.session_state.last_action_ts = 0
 if "student_qr_entry" not in st.session_state:
     st.session_state.student_qr_entry = False
+if "full_dark_mode" not in st.session_state:
+    st.session_state.full_dark_mode = False
+if "focus_mode" not in st.session_state:
+    st.session_state.focus_mode = False
+if "quiz_cache" not in st.session_state:
+    st.session_state.quiz_cache = {}
+if "create_title_draft" not in st.session_state:
+    st.session_state.create_title_draft = ""
+if "create_code_draft" not in st.session_state:
+    st.session_state.create_code_draft = ""
+if "create_topic_draft" not in st.session_state:
+    st.session_state.create_topic_draft = ""
 
 qp_page = str(st.query_params.get("page", "")).strip().lower()
 qp_session = str(st.query_params.get("session", "")).strip().upper()
@@ -807,12 +831,22 @@ def subject_visual(title: str) -> tuple[str, str]:
     return SUBJECT_PALETTES[idx], mono
 
 
-BRAND_SVG = """
-<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <path d="M4 5V19H11" stroke="#333333" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M13 5V19H20" stroke="#F77E23" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-"""
+def _load_brand_logo_html() -> str:
+    if _ICON_PATH.exists():
+        b64 = base64.b64encode(_ICON_PATH.read_bytes()).decode("ascii")
+        return (
+            f'<img src="data:image/png;base64,{b64}" alt="LectureLens" '
+            f'style="width:32px;height:32px;display:block;object-fit:contain;" />'
+        )
+    return (
+        '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+        '<path d="M4 5V19H11" stroke="#333333" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<path d="M13 5V19H20" stroke="#F77E23" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
+        "</svg>"
+    )
+
+
+BRAND_SVG = _load_brand_logo_html()
 
 UNDERLINE_SVG = """
 <svg viewBox="0 0 180 12" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" aria-hidden="true">
@@ -875,31 +909,90 @@ public_app_url = resolve_public_app_url()
 health = api.health()
 
 
-# ---------------------------------------------------------------------------
-# Brand Top Bar (Matches Figma MKS Top Header)
-# ---------------------------------------------------------------------------
-
-hdr_l, hdr_r = st.columns([8, 2])
-with hdr_l:
+# True Full-Page High-Contrast Dark Mode CSS override when toggled on
+if st.session_state.full_dark_mode:
     st.markdown(
-        f'<div class="fg-brand">'
-        f'  <span class="fg-brand-mark">{BRAND_SVG}</span>'
-        f'  <span>Lecture<span class="fg-brand-accent">Lens</span></span>'
-        f'</div>',
+        """
+<style>
+  .stApp { background: #0e1117 !important; color: #f8fafc !important; }
+  header[data-testid="stHeader"] { background: rgba(14, 17, 23, 0.92) !important; }
+  .fg-brand { color: #f8fafc !important; }
+  .fg-brand-mark { background: #ffffff !important; border-color: #f77e23 !important; }
+  .fg-hero, .fg-page-banner, .fg-join-band, .fg-feat-card {
+    background: #161b22 !important;
+    border-color: #2d3545 !important;
+  }
+  .fg-hero-arch, .fg-page-banner::after { background: #261b14 !important; opacity: 0.55 !important; }
+  .fg-hero h1, .fg-page-banner h2, .fg-section-head h2, .fg-feat-title, .fg-course-title, .fg-join-title, .fg-card-header {
+    color: #f8fafc !important;
+  }
+  .fg-hero p, .fg-page-banner .sub, .fg-section-head p, .fg-feat-desc, .fg-course-sub, .fg-join-sub {
+    color: #a8b3c7 !important;
+  }
+  .fg-preview-card, .fg-preview-line, .fg-float-badge,
+  div[data-testid="stVerticalBlockBorderWrapper"],
+  div[data-testid="stExpander"] {
+    background: #161b22 !important;
+    border-color: #2d3545 !important;
+    color: #f8fafc !important;
+  }
+  .fg-card-header { background: #1e2430 !important; border-color: #2d3545 !important; }
+  .fg-stat-chip, .fg-pill-white { background: #1e2430 !important; color: #f8fafc !important; border-color: #2d3545 !important; }
+  .fg-pill-peach { background: #362112 !important; color: #ffa866 !important; }
+  button[kind="secondary"], div[data-testid="stDownloadButton"] button {
+    background: #1c222d !important;
+    border-color: #364154 !important;
+    color: #ffa866 !important;
+  }
+  button[kind="secondary"] *, div[data-testid="stDownloadButton"] button * { color: #ffa866 !important; }
+  input[type="text"], textarea, div[data-baseweb="select"] > div {
+    background: #161b22 !important;
+    border-color: #364154 !important;
+    color: #f8fafc !important;
+  }
+  label, .stMarkdown, .stCaption, [data-testid="stWidgetLabel"] p { color: #e2e8f0 !important; }
+</style>
+""",
         unsafe_allow_html=True,
     )
-with hdr_r:
-    next_lang = "en" if lang == "id" else "id"
-    if st.button(f"{lang.upper()} / {next_lang.upper()}", use_container_width=True):
-        st.session_state.ui_lang = next_lang
-        st.rerun()
+
+# ---------------------------------------------------------------------------
+# Brand Top Bar (hidden cleanly during Student Focus / Theater Mode)
+# ---------------------------------------------------------------------------
+
+_in_focus = bool(st.session_state.focus_mode and st.session_state.page == "join")
+
+if not _in_focus:
+    hdr_l, hdr_m, hdr_r = st.columns([6.5, 1.8, 1.7])
+    with hdr_l:
+        st.markdown(
+            f'<div class="fg-brand">'
+            f'  <span class="fg-brand-mark">{BRAND_SVG}</span>'
+            f'  <span>Lecture<span class="fg-brand-accent">Lens</span></span>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    with hdr_m:
+        dark_lbl = (
+            ("Mode Terang" if lang == "id" else "Light Mode")
+            if st.session_state.full_dark_mode
+            else ("Mode Gelap" if lang == "id" else "Dark Mode")
+        )
+        if st.button(dark_lbl, key="global_dark_toggle", use_container_width=True):
+            st.session_state.full_dark_mode = not st.session_state.full_dark_mode
+            st.rerun()
+    with hdr_r:
+        next_lang = "en" if lang == "id" else "id"
+        if st.button(f"{lang.upper()} / {next_lang.upper()}", use_container_width=True):
+            st.session_state.ui_lang = next_lang
+            st.rerun()
 
 if not health:
     st.error(tr(lang, "backend_offline", url=backend_http))
     st.stop()
 
-# Clean Horizontal Navigation (hidden automatically when a student scans QR straight into a room)
-if not (st.session_state.student_qr_entry and st.session_state.page == "join"):
+# Clean Horizontal Navigation (hidden when student scans QR or enters Focus Mode)
+if not _in_focus and not (st.session_state.student_qr_entry and st.session_state.page == "join"):
     nav_cols = st.columns(5)
     nav_items = [
         ("home", tr(lang, "nav_home")),
@@ -1114,7 +1207,51 @@ if st.session_state.page == "home":
     if not sessions:
         st.info(tr(lang, "no_sessions"))
     else:
-        for s in sessions:
+        with st.container(border=True):
+            sf1, sf2 = st.columns([7, 3])
+            with sf1:
+                home_query = st.text_input(
+                    "Search sessions",
+                    placeholder=tr(lang, "home_search_placeholder"),
+                    label_visibility="collapsed",
+                    key="home_session_search",
+                )
+            with sf2:
+                status_opts = (
+                    ["Semua Status", "Live", "Selesai"]
+                    if lang == "id"
+                    else ["All Statuses", "Live", "Ended"]
+                )
+                status_filter = st.selectbox(
+                    "Status filter",
+                    options=status_opts,
+                    label_visibility="collapsed",
+                    key="home_status_filter",
+                )
+
+        filtered_sessions = sessions
+        if home_query.strip():
+            hq = home_query.strip().lower()
+            filtered_sessions = [
+                s
+                for s in filtered_sessions
+                if hq in s["course_title"].lower()
+                or hq in s["topic"].lower()
+                or hq in s["id"].lower()
+            ]
+        if status_filter in ("Live",):
+            filtered_sessions = [s for s in filtered_sessions if s["status"] in ("live", "paused")]
+        elif status_filter in ("Selesai", "Ended"):
+            filtered_sessions = [s for s in filtered_sessions if s["status"] == "ended"]
+
+        if not filtered_sessions:
+            st.info(
+                "Tidak ada sesi yang cocok dengan filter pencarian."
+                if lang == "id"
+                else "No sessions match your search filter."
+            )
+
+        for s in filtered_sessions:
             tile_bg, mono = subject_visual(s["course_title"])
             status_cls = (
                 "fg-pill-orange"
@@ -1240,8 +1377,12 @@ elif st.session_state.page == "create":
             unsafe_allow_html=True,
         )
 
+        past_with_glossary = [
+            s for s in api.list_sessions() if s.get("glossary")
+        ]
+
         with st.container(border=True):
-            up_col1, up_col2 = st.columns([6, 4])
+            up_col1, up_col2 = st.columns([5.2, 4.8])
             with up_col1:
                 csv_file = st.file_uploader(
                     tr(lang, "upload_csv"), type=["csv", "txt"], key="glossary_csv"
@@ -1257,36 +1398,79 @@ elif st.session_state.page == "create":
                     ]
                     merged = list(dict.fromkeys(existing + imported))
                     st.session_state.glossary_draft = "\n".join(merged)
-                    st.success(f"+{len(imported)} istilah ditambahkan dari CSV")
+                    st.success(f"+{len(imported)} istilah ditambahkan dari file")
             with up_col2:
-                st.write("")
-                st.write("")
-                if st.button(tr(lang, "load_sample"), use_container_width=True):
-                    sample = [
-                        "Integral Riemann",
-                        "Eigenvalue",
-                        "Transformasi Fourier",
-                        "Konvergensi",
-                        "Persamaan Diferensial",
-                        "Asimtot",
-                    ]
-                    st.session_state.glossary_draft = "\n".join(sample)
+                preset_keys = list(GLOSSARY_PRESETS.keys())
+                chosen_preset = st.selectbox(
+                    tr(lang, "preset_label"),
+                    options=preset_keys,
+                    format_func=lambda k: str(
+                        GLOSSARY_PRESETS[k]["label_id" if lang == "id" else "label_en"]
+                    ),
+                    key="glossary_preset_select",
+                )
+                if st.button(
+                    "Muat Preset Glosarium" if lang == "id" else "Load Glossary Preset",
+                    use_container_width=True,
+                ):
+                    p = GLOSSARY_PRESETS[chosen_preset]
+                    st.session_state.glossary_draft = "\n".join(p["terms"])  # type: ignore[arg-type]
+                    if not st.session_state.create_title_draft:
+                        st.session_state.create_title_draft = str(
+                            p["course_title_id" if lang == "id" else "course_title_en"]
+                        )
+                    if not st.session_state.create_code_draft:
+                        st.session_state.create_code_draft = str(p["course_code"])
+                    if not st.session_state.create_topic_draft:
+                        st.session_state.create_topic_draft = str(
+                            p["topic_id" if lang == "id" else "topic_en"]
+                        )
                     st.rerun()
+
+            if past_with_glossary:
+                rg1, rg2 = st.columns([7, 3])
+                with rg1:
+                    reuse_idx = st.selectbox(
+                        tr(lang, "reuse_course_glossary"),
+                        options=list(range(len(past_with_glossary))),
+                        format_func=lambda i: (
+                            f"{past_with_glossary[i]['course_title']} — "
+                            f"{past_with_glossary[i]['topic']} "
+                            f"({len(past_with_glossary[i]['glossary'])} terms)"
+                        ),
+                        key="reuse_course_glossary_select",
+                    )
+                with rg2:
+                    st.write("")
+                    st.write("")
+                    if st.button(
+                        "Gunakan Glosarium" if lang == "id" else "Apply Glossary",
+                        key="btn_apply_prev_glossary",
+                        use_container_width=True,
+                    ):
+                        chosen = past_with_glossary[reuse_idx]
+                        st.session_state.glossary_draft = "\n".join(chosen["glossary"])
+                        if not st.session_state.create_title_draft:
+                            st.session_state.create_title_draft = chosen["course_title"]
+                        st.rerun()
 
             with st.form("create_session_form"):
                 col_a, col_b = st.columns([7, 3])
                 with col_a:
                     course_title = st.text_input(
                         tr(lang, "course_title"),
+                        value=st.session_state.create_title_draft,
                         placeholder="Kalkulus II / Kecerdasan Buatan",
                     )
                 with col_b:
                     course_code = st.text_input(
                         tr(lang, "course_code"),
+                        value=st.session_state.create_code_draft,
                         placeholder="KALK202",
                     )
                 topic = st.text_input(
                     tr(lang, "topic"),
+                    value=st.session_state.create_topic_draft,
                     placeholder="Bab 4 — Integral Tentu & Teorema Dasar",
                 )
                 col_c, col_d = st.columns(2)
@@ -1328,6 +1512,9 @@ elif st.session_state.page == "create":
                 st.session_state.created_room = room
                 st.session_state.active_session_id = room["id"]
                 st.session_state.glossary_draft = ""
+                st.session_state.create_title_draft = ""
+                st.session_state.create_code_draft = ""
+                st.session_state.create_topic_draft = ""
                 st.rerun()
 
 
@@ -1397,10 +1584,13 @@ elif st.session_state.page == "host":
             ]
         )
 
+        host_caps = api.list_captions(sess["id"])
+
         utterance, action = mount_host_mic_console(
             session_id=sess["id"],
             speech_lang=sess["language"],
             ui_lang=lang,
+            caption_count=len(host_caps),
         )
 
         if utterance and isinstance(utterance, dict):
@@ -1413,6 +1603,7 @@ elif st.session_state.page == "host":
                     txt,
                     confidence=float(utterance.get("confidence", 0.92)),
                 )
+                host_caps = api.list_captions(sess["id"])
 
         if action and isinstance(action, dict):
             ats = int(action.get("ts", 0))
@@ -1429,6 +1620,7 @@ elif st.session_state.page == "host":
                     line = demo_lines[st.session_state.demo_cursor % len(demo_lines)]
                     st.session_state.demo_cursor += 1
                     api.submit_caption(sess["id"], line)
+                    host_caps = api.list_captions(sess["id"])
                 elif atype == "end":
                     api.patch_session(sess["id"], {"status": "ended"})
                     navigate("transcript", sess["id"])
@@ -1457,15 +1649,130 @@ elif st.session_state.page == "host":
                             st.rerun()
 
         st.markdown("#### Transkrip Berlangsung" if lang == "id" else "#### Live Transcript")
-        host_caps = api.list_captions(sess["id"])
         if host_caps:
-            render_katex_transcript_list(host_caps, ui_lang=lang)
+            host_defs = build_glossary_definitions_map(
+                sess.get("glossary") or [],
+                sess["course_title"],
+                sess["topic"],
+                host_caps,
+                ui_lang=lang,
+            )
+            render_katex_transcript_list(
+                host_caps,
+                ui_lang=lang,
+                glossary_defs=host_defs,
+                force_dark=st.session_state.full_dark_mode,
+            )
         else:
             st.info(
                 "Belum ada teks. Tap tombol mikrofon besar di atas dan mulai berbicara, atau tekan Kirim 1 Baris Demo."
                 if lang == "id"
                 else "No captions yet. Tap the big microphone button above and start speaking, or tap Send 1 Demo Line."
             )
+
+    # Live Mid-Lecture Glossary Editor (works in both FastAPI and Embedded modes!)
+    all_host_caps = api.list_captions(sess["id"])
+    with st.expander(
+        f"{tr(lang, 'live_glossary_title')} ({len(sess.get('glossary') or [])})",
+        expanded=False,
+    ):
+        if sess.get("glossary"):
+            g_chips = "".join(
+                f'<span class="fg-pill fg-pill-peach">{g}</span>'
+                for g in sess["glossary"]
+            )
+            st.markdown(
+                f'<div class="fg-pill-row" style="margin-bottom:10px;">{g_chips}</div>',
+                unsafe_allow_html=True,
+            )
+        with st.form("live_add_glossary_form", clear_on_submit=True):
+            lg1, lg2 = st.columns([7.5, 2.5])
+            with lg1:
+                new_terms_raw = st.text_input(
+                    "New terms",
+                    placeholder=(
+                        "Tambah istilah baru (pisahkan koma, mis: Teorema L'Hopital, Jacobian)"
+                        if lang == "id"
+                        else "Add new terms (comma-separated, e.g. L'Hopital Rule, Jacobian)"
+                    ),
+                    label_visibility="collapsed",
+                )
+            with lg2:
+                if st.form_submit_button(
+                    "Tambah Istilah" if lang == "id" else "Add Terms",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    added_terms = [
+                        x.strip()
+                        for x in re.split(r"[,;\n]", new_terms_raw)
+                        if x.strip()
+                    ]
+                    if added_terms:
+                        merged_g = list(
+                            dict.fromkeys((sess.get("glossary") or []) + added_terms)
+                        )
+                        api.patch_session(sess["id"], {"glossary": merged_g})
+                        st.toast(
+                            f"+{len(added_terms)} istilah ditambahkan ke glosarium!"
+                            if lang == "id"
+                            else f"+{len(added_terms)} term(s) added to glossary!"
+                        )
+                        st.rerun()
+
+    # Inline Host Caption Edit / Delete (fixes ASR typos & re-parses KaTeX live!)
+    if all_host_caps:
+        with st.expander(tr(lang, "live_edit_title"), expanded=False):
+            rev_caps = list(reversed(all_host_caps))
+            sel_idx = st.selectbox(
+                "Pilih baris transkrip" if lang == "id" else "Select caption line",
+                options=list(range(len(rev_caps))),
+                format_func=lambda i: (
+                    f"#{rev_caps[i]['seq']} — {rev_caps[i]['processed_text'][:78]}"
+                ),
+                key="host_edit_cap_select",
+            )
+            target_cap = rev_caps[sel_idx]
+            edited_txt = st.text_input(
+                "Koreksi teks (otomatis memproses ulang glosarium & rumus KaTeX)"
+                if lang == "id"
+                else "Corrected text (automatically re-parses glossary & KaTeX math)",
+                value=target_cap["raw_text"],
+                key=f"host_edit_txt_{target_cap['seq']}",
+            )
+            ec1, ec2 = st.columns([7, 3])
+            with ec1:
+                if st.button(
+                    "Simpan & Proses Ulang KaTeX"
+                    if lang == "id"
+                    else "Save & Re-Parse KaTeX",
+                    type="primary",
+                    key="btn_save_edited_cap",
+                    use_container_width=True,
+                ):
+                    if edited_txt.strip():
+                        api.update_caption(
+                            sess["id"], int(target_cap["seq"]), edited_txt.strip()
+                        )
+                        st.toast(
+                            f"Baris #{target_cap['seq']} diperbarui!"
+                            if lang == "id"
+                            else f"Line #{target_cap['seq']} updated!"
+                        )
+                        st.rerun()
+            with ec2:
+                if st.button(
+                    "Hapus Baris" if lang == "id" else "Delete Line",
+                    key="btn_delete_edited_cap",
+                    use_container_width=True,
+                ):
+                    api.delete_caption(sess["id"], int(target_cap["seq"]))
+                    st.toast(
+                        f"Baris #{target_cap['seq']} dihapus."
+                        if lang == "id"
+                        else f"Line #{target_cap['seq']} deleted."
+                    )
+                    st.rerun()
 
     with st.expander(tr(lang, "upload_audio_title"), expanded=False):
         st.caption(tr(lang, "upload_audio_help"))
@@ -1543,22 +1850,55 @@ elif st.session_state.page == "join":
         if sess["status"] == "ended"
         else '<span class="fg-pill fg-pill-orange"><span class="fg-dot-live"></span>LANGSUNG</span>'
     )
-    st.markdown(
-        page_banner_html(
-            f'{status_pill}<span class="fg-pill fg-pill-white">Room {sess["id"]}</span>',
-            sess["course_title"],
-            sess["topic"],
-        ),
-        unsafe_allow_html=True,
-    )
+    if not st.session_state.focus_mode:
+        st.markdown(
+            page_banner_html(
+                f'{status_pill}<span class="fg-pill fg-pill-white">Room {sess["id"]}</span>',
+                sess["course_title"],
+                sess["topic"],
+            ),
+            unsafe_allow_html=True,
+        )
 
-    s_nav1, s_nav2 = st.columns(2)
+    s_nav1, s_nav2, s_nav3, s_nav4 = st.columns(4)
     with s_nav1:
-        if st.button(tr(lang, "nav_transcript"), use_container_width=True):
-            navigate("transcript", sess["id"])
+        if st.button(
+            ("Keluar Fokus" if lang == "id" else "Exit Focus")
+            if st.session_state.focus_mode
+            else tr(lang, "focus_mode"),
+            key="stu_focus_toggle",
+            type="primary" if st.session_state.focus_mode else "secondary",
+            use_container_width=True,
+        ):
+            st.session_state.focus_mode = not st.session_state.focus_mode
+            st.rerun()
     with s_nav2:
-        if st.button(tr(lang, "nav_home"), use_container_width=True):
+        if st.button(
+            ("Mode Terang" if lang == "id" else "Light Mode")
+            if st.session_state.full_dark_mode
+            else tr(lang, "full_dark_mode"),
+            key="stu_dark_toggle",
+            use_container_width=True,
+        ):
+            st.session_state.full_dark_mode = not st.session_state.full_dark_mode
+            st.rerun()
+    with s_nav3:
+        if st.button(tr(lang, "nav_transcript"), key="stu_to_tr", use_container_width=True):
+            st.session_state.focus_mode = False
+            navigate("transcript", sess["id"])
+    with s_nav4:
+        if st.button(tr(lang, "nav_home"), key="stu_to_home", use_container_width=True):
+            st.session_state.focus_mode = False
             navigate("home")
+
+    stu_init_caps = api.list_captions(sess["id"])
+    stu_defs = build_glossary_definitions_map(
+        sess.get("glossary") or [],
+        sess["course_title"],
+        sess["topic"],
+        stu_init_caps,
+        ui_lang=lang,
+    )
 
     if not getattr(api, "is_embedded", False):
         render_student_live_console(
@@ -1567,16 +1907,20 @@ elif st.session_state.page == "join":
             http_base_url=public_backend_http,
             student_id=st.session_state.student_id,
             ui_lang=lang,
+            glossary_defs=stu_defs,
+            force_dark=st.session_state.full_dark_mode,
+            tall_mode=st.session_state.focus_mode,
         )
     else:
         if "stu_pause_poll" not in st.session_state:
             st.session_state.stu_pause_poll = False
 
-        with st.container(border=True):
-            st.session_state.stu_pause_poll = st.toggle(
-                "Jeda Auto-Refresh" if lang == "id" else "Pause Auto-Refresh",
-                value=st.session_state.stu_pause_poll,
-            )
+        if not st.session_state.focus_mode:
+            with st.container(border=True):
+                st.session_state.stu_pause_poll = st.toggle(
+                    "Jeda Auto-Refresh" if lang == "id" else "Pause Auto-Refresh",
+                    value=st.session_state.stu_pause_poll,
+                )
 
         @st.fragment(
             run_every=None
@@ -1609,7 +1953,21 @@ elif st.session_state.page == "join":
                     else "Connected to the room! Waiting for the lecturer to begin..."
                 )
                 return
-            render_katex_transcript_list(live_caps, ui_lang=lang, student_mode=True)
+            live_defs = build_glossary_definitions_map(
+                live_sess.get("glossary") or [],
+                live_sess["course_title"],
+                live_sess["topic"],
+                live_caps,
+                ui_lang=lang,
+            )
+            render_katex_transcript_list(
+                live_caps,
+                ui_lang=lang,
+                student_mode=True,
+                glossary_defs=live_defs,
+                force_dark=st.session_state.full_dark_mode,
+                tall_mode=st.session_state.focus_mode,
+            )
 
         _live_student_feed()
 
@@ -1698,7 +2056,8 @@ elif st.session_state.page == "transcript":
                 st.rerun()
 
     if captions:
-        ex1, ex2, ex3 = st.columns(3)
+        md_export_str = build_markdown_str(sess, captions)
+        ex1, ex2, ex3, ex4 = st.columns(4)
         with ex1:
             docx_bytes = api.download_export(sess["id"], "docx")
             st.download_button(
@@ -1726,6 +2085,76 @@ elif st.session_state.page == "transcript":
                 mime="text/plain",
                 use_container_width=True,
             )
+        with ex4:
+            render_copy_button(
+                md_export_str,
+                label=tr(lang, "copy_md"),
+                copied_label=tr(lang, "copied_md"),
+                key_id=f"md_{sess['id']}",
+            )
+
+        with st.expander(
+            "Opsi Ekspor Tambahan (.SRT, .VTT, .MD)"
+            if lang == "id"
+            else "More Export Formats (.SRT, .VTT, .MD)",
+            expanded=False,
+        ):
+            sx1, sx2, sx3 = st.columns(3)
+            with sx1:
+                srt_bytes = api.download_export(sess["id"], "srt")
+                st.download_button(
+                    tr(lang, "export_srt"),
+                    data=srt_bytes,
+                    file_name=f"lecturelens-{sess['id'].lower()}-{sess['date']}.srt",
+                    mime="application/x-subrip",
+                    use_container_width=True,
+                )
+            with sx2:
+                vtt_bytes = api.download_export(sess["id"], "vtt")
+                st.download_button(
+                    tr(lang, "export_vtt"),
+                    data=vtt_bytes,
+                    file_name=f"lecturelens-{sess['id'].lower()}-{sess['date']}.vtt",
+                    mime="text/vtt",
+                    use_container_width=True,
+                )
+            with sx3:
+                md_bytes = api.download_export(sess["id"], "md")
+                st.download_button(
+                    tr(lang, "export_md"),
+                    data=md_bytes,
+                    file_name=f"lecturelens-{sess['id'].lower()}-{sess['date']}.md",
+                    mime="text/markdown",
+                    use_container_width=True,
+                )
+
+    # Auto-Extracted Formula Cheat Sheet Card
+    unique_formulas = extract_unique_formulas(captions)
+    if unique_formulas:
+        with st.container(border=True):
+            st.markdown(
+                f'<div class="fg-card-header">'
+                f'  <span>{tr(lang, "formula_sheet_title")}</span>'
+                f'  <span class="fg-pill fg-pill-peach">{len(unique_formulas)} {"rumus" if lang == "id" else "formulas"}</span>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+            all_latex = "\n".join(f"$$ {it['latex']} $$" for it in unique_formulas)
+            for idx_f, f_it in enumerate(unique_formulas, start=1):
+                fc1, fc2 = st.columns([6.5, 3.5])
+                with fc1:
+                    st.latex(f_it["latex"])
+                with fc2:
+                    st.caption(
+                        f"#{f_it['seq']} · {f_it['time']} — \"{f_it['original_text']}\""
+                    )
+                    st.code(f_it["latex"], language="latex")
+            render_copy_button(
+                all_latex,
+                label="Salin Semua Rumus (LaTeX)" if lang == "id" else "Copy All Formulas (LaTeX)",
+                copied_label="Semua LaTeX Disalin!" if lang == "id" else "All LaTeX Copied!",
+                key_id=f"formulas_{sess['id']}",
+            )
 
     if sess.get("summary_md"):
         with st.container(border=True):
@@ -1735,8 +2164,8 @@ elif st.session_state.page == "transcript":
             )
             st.markdown(sess["summary_md"])
 
-    tab_guide, tab_raw = st.tabs(
-        [tr(lang, "tab_study_guide"), tr(lang, "tab_raw_log")]
+    tab_guide, tab_raw, tab_quiz = st.tabs(
+        [tr(lang, "tab_study_guide"), tr(lang, "tab_raw_log"), tr(lang, "tab_quiz")]
     )
 
     with tab_guide:
@@ -1778,12 +2207,105 @@ elif st.session_state.page == "transcript":
         if not filtered:
             st.info("Tidak ada baris transkrip yang cocok.")
         else:
-            render_katex_transcript_list(filtered, ui_lang=lang)
+            tr_defs = build_glossary_definitions_map(
+                sess.get("glossary") or [],
+                sess["course_title"],
+                sess["topic"],
+                captions,
+                ui_lang=lang,
+            )
+            render_katex_transcript_list(
+                filtered,
+                ui_lang=lang,
+                glossary_defs=tr_defs,
+                force_dark=st.session_state.full_dark_mode,
+            )
 
-st.markdown(
-    f'<div class="fg-footer">'
-    f'  <div class="fg-footer-brand">Lecture<span>Lens</span></div>'
-    f'  <div class="fg-footer-note">{tr(lang, "privacy_note")}</div>'
-    f'</div>',
-    unsafe_allow_html=True,
-)
+    with tab_quiz:
+        q_cache_key = sess["id"]
+        if st.button(
+            tr(lang, "btn_quiz"),
+            type="primary",
+            disabled=len(captions) == 0,
+            key="btn_generate_quiz",
+            use_container_width=True,
+        ):
+            with st.spinner(
+                "Menyusun kuis evaluasi & flashcards berbasis transkrip..."
+                if lang == "id"
+                else "Generating transcript-grounded quiz & flashcards..."
+            ):
+                q_res = api.generate_quiz(sess["id"])
+                st.session_state.quiz_cache[q_cache_key] = q_res
+                st.rerun()
+
+        quiz_data = st.session_state.quiz_cache.get(q_cache_key)
+        if not quiz_data:
+            st.info(
+                "Klik tombol di atas untuk membuat latihan soal pilihan ganda dan flashcards Anki berbasis isi kuliah ini."
+                if lang == "id"
+                else "Click the button above to generate transcript-grounded self-check questions and Anki flashcards."
+            )
+        else:
+            qs = quiz_data.get("questions") or []
+            fcs = quiz_data.get("flashcards") or []
+            if qs:
+                st.markdown(
+                    "#### Latihan Pemahaman (Self-Check)"
+                    if lang == "id"
+                    else "#### Self-Check Quiz"
+                )
+                for qi, q_item in enumerate(qs, start=1):
+                    with st.container(border=True):
+                        st.markdown(f"**{qi}. {q_item['question']}**")
+                        opts = q_item.get("options") or []
+                        ans_i = int(q_item.get("answer_index", 0))
+                        picked = st.radio(
+                            f"q_{q_cache_key}_{qi}",
+                            options=opts,
+                            index=None,
+                            label_visibility="collapsed",
+                            key=f"quiz_pick_{q_cache_key}_{qi}",
+                        )
+                        if picked is not None:
+                            if 0 <= ans_i < len(opts) and picked == opts[ans_i]:
+                                st.success(
+                                    f"Benar! {q_item.get('explanation', '')}"
+                                    if lang == "id"
+                                    else f"Correct! {q_item.get('explanation', '')}"
+                                )
+                            else:
+                                right_ans = opts[ans_i] if 0 <= ans_i < len(opts) else ""
+                                st.warning(
+                                    f"Belum tepat. Jawaban benar: **{right_ans}**. {q_item.get('explanation', '')}"
+                                    if lang == "id"
+                                    else f"Not quite. Correct answer: **{right_ans}**. {q_item.get('explanation', '')}"
+                                )
+            if fcs:
+                st.markdown(
+                    "#### Flashcards Belajar"
+                    if lang == "id"
+                    else "#### Study Flashcards"
+                )
+                fc_csv = build_flashcards_csv_bytes(fcs)
+                st.download_button(
+                    "Unduh Flashcards Anki (.csv)"
+                    if lang == "id"
+                    else "Download Anki Flashcards (.csv)",
+                    data=fc_csv,
+                    file_name=f"lecturelens-flashcards-{sess['id'].lower()}.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+                for fi, fc in enumerate(fcs, start=1):
+                    with st.expander(f"Card {fi}: {fc['front']}", expanded=False):
+                        st.markdown(fc["back"])
+
+if not _in_focus:
+    st.markdown(
+        f'<div class="fg-footer">'
+        f'  <div class="fg-footer-brand">Lecture<span>Lens</span></div>'
+        f'  <div class="fg-footer-note">{tr(lang, "privacy_note")}</div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
