@@ -37,7 +37,7 @@ from frontend.presets import GLOSSARY_PRESETS
 
 load_dotenv()
 
-_ICON_PATH = Path(__file__).resolve().parent / "frontend" / "assets" / "integral_lens_icon.png"
+_ICON_PATH = Path(__file__).resolve().parent / "frontend" / "assets" / "lecturelens_logo_icon.png"
 
 st.set_page_config(
     page_title="LectureLens — Teks Kuliah Langsung",
