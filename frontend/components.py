@@ -10,8 +10,11 @@ KATEX_HEAD = """
 
 SHARED_STYLES = """
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Lexend:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
   :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'Lexend', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     --bg: #ffffff;
     --panel: #fff7f2;
     --card-row: #fffaf7;
@@ -43,8 +46,17 @@ SHARED_STYLES = """
     --unclear-bg: #451a03;
     --unclear-text: #fde68a;
   }
-  * { box-sizing: border-box; font-family: 'Poppins', system-ui, -apple-system, sans-serif; }
-  body { margin: 0; padding: 2px 2px 8px; background: transparent; color: var(--text); }
+  /* Never set font-family on universal * so .katex & .katex * math fonts stay 100% untouched */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 2px 2px 8px; background: transparent; color: var(--text);
+    font-family: var(--font-body); font-weight: 400; line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4, .toolbar, .badge, .btn, select, .gloss-pop-term, .gloss-pop-close, .ll-toast {
+    font-family: var(--font-display);
+  }
+  code:not(.katex):not(.katex *) { font-family: var(--font-mono); font-weight: 500; }
   .card {
     background: var(--bg);
     border: 1.5px solid var(--border);
@@ -59,18 +71,18 @@ SHARED_STYLES = """
   .win-dots { display: none; }
   .badge {
     display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px;
-    border-radius: 999px; font-size: 12px; font-weight: 600;
+    border-radius: 999px; font-size: 11.5px; font-weight: 600;
   }
   .badge-ok { background: #ecfdf5; color: #166534; border: 1px solid #bbf7d0; }
   .badge-warn { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
   .badge-err { background: #f77e23; color: #ffffff; }
-  .badge-brand { background: #fff1e8; color: #d9620f; border: 1px solid #ffd9c6; }
+  .badge-brand { background: #fff1e8; color: #d9620f; border: 1px solid #ffd9c6; font-family: var(--font-mono); font-size: 11px; }
   body.dark .badge-ok { background: #052e16; color: #86efac; border-color: #166534; }
   body.dark .badge-brand { background: #2e1d12; color: #ff9442; border-color: #6b3410; }
   .btn {
     min-height: 38px; min-width: 38px; padding: 6px 14px; border-radius: 10px;
     border: 1px solid var(--border); background: var(--bg); color: var(--text);
-    font-size: 12.5px; font-weight: 600;
+    font-family: var(--font-display); font-size: 12.5px; font-weight: 600; letter-spacing: -0.01em;
     cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
     gap: 6px; transition: all 0.14s ease;
   }
@@ -82,15 +94,15 @@ SHARED_STYLES = """
   .btn-red { background: #333333; color: #ffffff; border: none; }
   .stream {
     height: 410px; overflow-y: auto; padding: 18px; display: flex; flex-direction: column;
-    gap: 12px; scroll-behavior: smooth;
+    gap: 12px; scroll-behavior: smooth; font-family: var(--font-body); line-height: 1.6;
   }
   .cap-item {
     padding: 15px 17px; border-radius: 14px; background: var(--card-row);
-    border: 1px solid var(--soft-border); line-height: 1.65; font-weight: 400;
+    border: 1px solid var(--soft-border); font-family: var(--font-body); line-height: 1.62; font-weight: 400;
   }
   .cap-meta {
     display: flex; justify-content: space-between; align-items: center;
-    font-size: 11px; color: var(--muted); margin-bottom: 6px; font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; font-weight: 500; color: var(--muted); margin-bottom: 6px; font-family: var(--font-mono);
   }
   body.dyslexia {
     --bg: #fdfaf3;
@@ -144,12 +156,14 @@ SHARED_STYLES = """
   }
   .formula-orig { font-size: 0.78em; font-style: italic; color: var(--muted); }
   .auto-tag {
-    font-size: 0.65em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    font-family: var(--font-mono);
+    font-size: 0.65em; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
     padding: 2px 8px; border-radius: 999px; background: #f77e23; color: #ffffff;
   }
   .unclear-tag {
     display: inline-block; padding: 2px 8px; border-radius: 7px;
-    background: var(--unclear-bg); color: var(--unclear-text); font-weight: 600; font-size: 0.85em;
+    background: var(--unclear-bg); color: var(--unclear-text);
+    font-family: var(--font-mono); font-weight: 600; font-size: 0.82em;
   }
   .meter-wrap {
     height: 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); overflow: hidden; margin-top: 6px;
@@ -353,7 +367,7 @@ def render_host_live_console(
     </div>
     <div style="margin-top:10px;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted);">
       <span>{'Level Input Suara' if is_id else 'Input Level'}</span>
-      <span id="levelPct" style="font-family:monospace;">0%</span>
+      <span id="levelPct" style="font-family:var(--font-mono);font-weight:600;">0%</span>
     </div>
     <div class="meter-wrap"><div id="meterFill" class="meter-fill"></div></div>
     <div id="errBox" style="display:none;margin-top:8px;padding:8px 12px;border-radius:10px;background:#ffe4e6;color:#881337;font-size:12px;font-weight:700;"></div>
@@ -1102,12 +1116,14 @@ def render_copy_button(
     """Clean one-click clipboard button styled in the LectureLens EdTech theme."""
     html = f"""<!doctype html>
 <html><head><meta charset="utf-8"><style>
-  * {{ box-sizing: border-box; font-family: 'Poppins', system-ui, -apple-system, sans-serif; }}
+  @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&display=swap');
+  * {{ box-sizing: border-box; }}
   body {{ margin: 0; padding: 0; background: transparent; }}
   button {{
     width: 100%; min-height: 44px; padding: 8px 14px; border-radius: 10px;
     border: 1px solid #ffe0cc; background: #ffffff; color: #f77e23;
-    font-size: 13px; font-weight: 600; cursor: pointer;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-size: 13px; font-weight: 600; letter-spacing: -0.01em; cursor: pointer;
     box-shadow: 0 6px 18px rgba(51, 51, 51, 0.06);
     transition: all 0.14s ease;
   }}

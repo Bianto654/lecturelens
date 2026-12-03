@@ -4,10 +4,23 @@ from typing import Any, Optional
 import streamlit as st
 
 _HOST_MIC_CSS = """
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap');
-:host, * {
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Lexend:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+:host {
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'Lexend', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-body);
+  line-height: 1.6;
+}
+* {
   box-sizing: border-box;
-  font-family: 'Poppins', system-ui, -apple-system, sans-serif;
+}
+.ll-win-title, .ll-win-sub, .ll-pill, .ll-lang-btn, .ll-hero-label, .ll-action-btn {
+  font-family: var(--font-display);
+}
+.ll-hero-sub, .ll-interim, .ll-error {
+  font-family: var(--font-body);
+  line-height: 1.6;
 }
 .ll-mic-window {
   background: #ffffff;
@@ -859,10 +872,22 @@ export default function(component) {
 """
 
 _QR_CARD_CSS = """
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700&display=swap');
-:host, * {
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Lexend:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+:host {
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'Lexend', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-body);
+  line-height: 1.6;
+}
+* {
   box-sizing: border-box;
-  font-family: 'Poppins', system-ui, -apple-system, sans-serif;
+}
+.qr-bar-left, .qr-bar-lbl, .qr-copy-btn {
+  font-family: var(--font-display);
+}
+.qr-hint {
+  font-family: var(--font-body);
 }
 .qr-window {
   background: #ffffff;

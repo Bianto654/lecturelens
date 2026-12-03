@@ -50,19 +50,55 @@ st.set_page_config(
 # Figma Online Educational Platform Visual System (MKS Academy Aesthetic)
 # Pure White Canvas (#FFFFFF) + Warm Peach Hero/Bands (#FFF1E8, #FFF7F2)
 # Soft Apricot Decorative Arch (#FFD9C6) + Signature EdTech Orange (#F77E23)
-# Deep Charcoal Headings (#333333) + Muted Copy (#666666) + Poppins Font
+# Typography: Plus Jakarta Sans (Headings/UI) · Lexend (Body/Transcripts)
+#             JetBrains Mono (Session Codes, Timestamps & Technical Badges)
 # ---------------------------------------------------------------------------
 st.markdown(
     """
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Lexend:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 
-  html, body, [class*="css"] {
-    font-family: 'Poppins', system-ui, -apple-system, sans-serif !important;
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'Lexend', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  /* Base readable body typography (Lexend) — strictly excludes KaTeX & Material Icons */
+  html, body, .stApp {
+    font-family: var(--font-body);
+    font-weight: 400;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
   .stApp {
     background: #ffffff !important;
     color: #333333;
+  }
+  .stApp p:not(.katex):not(.katex *),
+  .stApp li:not(.katex):not(.katex *),
+  .stApp label,
+  .stApp input,
+  .stApp textarea,
+  .stApp [data-testid="stCaptionContainer"],
+  .stApp [data-testid="stAlert"] p,
+  .stApp div[data-baseweb="select"] {
+    font-family: var(--font-body);
+    line-height: 1.6;
+  }
+  .stApp h1:not(.katex):not(.katex *),
+  .stApp h2:not(.katex):not(.katex *),
+  .stApp h3:not(.katex):not(.katex *),
+  .stApp h4:not(.katex):not(.katex *),
+  div[data-testid="stExpander"] summary p {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .stApp code:not(.katex):not(.katex *) {
+    font-family: var(--font-mono);
+    font-weight: 500;
   }
   header[data-testid="stHeader"] {
     background: rgba(255, 255, 255, 0.92) !important;
@@ -82,13 +118,21 @@ st.markdown(
   div[data-testid="stFormSubmitButton"] button {
     min-height: 46px !important;
     border-radius: 10px !important;
-    font-weight: 600 !important;
+    font-family: var(--font-display) !important;
+    font-weight: 700 !important;
     font-size: 13.5px !important;
+    letter-spacing: -0.01em;
     background: #f77e23 !important;
     color: #ffffff !important;
     border: none !important;
     box-shadow: 0 8px 20px rgba(247, 126, 35, 0.28) !important;
     transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease !important;
+  }
+  button[kind="primary"] p,
+  div[data-testid="stFormSubmitButton"] button p {
+    font-family: var(--font-display) !important;
+    font-weight: 700 !important;
+    color: #ffffff !important;
   }
   button[kind="primary"] *,
   div[data-testid="stFormSubmitButton"] button * {
@@ -106,13 +150,21 @@ st.markdown(
   div[data-testid="stDownloadButton"] button {
     min-height: 44px !important;
     border-radius: 10px !important;
+    font-family: var(--font-display) !important;
     font-weight: 600 !important;
     font-size: 13px !important;
+    letter-spacing: -0.01em;
     background: #ffffff !important;
     border: 1px solid #ffe0cc !important;
     color: #f77e23 !important;
     box-shadow: 0 6px 18px rgba(51, 51, 51, 0.06) !important;
     transition: all 0.14s ease !important;
+  }
+  button[kind="secondary"] p,
+  div[data-testid="stDownloadButton"] button p {
+    font-family: var(--font-display) !important;
+    font-weight: 600 !important;
+    color: #f77e23 !important;
   }
   button[kind="secondary"] *,
   div[data-testid="stDownloadButton"] button * {
@@ -144,6 +196,7 @@ st.markdown(
     border: 1px solid #e5e7eb !important;
     background: #fafafa !important;
     color: #333333 !important;
+    font-family: var(--font-body) !important;
   }
   input[type="text"]:focus, textarea:focus {
     border-color: #f77e23 !important;
@@ -163,8 +216,14 @@ st.markdown(
     border: 1px solid #ffe2cf !important;
     border-radius: 999px !important;
     padding: 7px 18px !important;
+    font-family: var(--font-display) !important;
     font-weight: 600 !important;
     font-size: 13px !important;
+    letter-spacing: -0.01em;
+  }
+  div[data-testid="stTabs"] button[role="tab"] p {
+    font-family: var(--font-display) !important;
+    font-weight: 600 !important;
   }
   div[data-testid="stTabs"] button[role="tab"] * {
     color: #555555 !important;
@@ -186,6 +245,7 @@ st.markdown(
     display: inline-flex;
     align-items: center;
     gap: 10px;
+    font-family: var(--font-display);
     font-size: 23px;
     font-weight: 800;
     color: #333333;
@@ -242,9 +302,10 @@ st.markdown(
     min-width: 270px;
   }
   .fg-hero h1 {
+    font-family: var(--font-display);
     font-size: 38px;
     font-weight: 800;
-    line-height: 1.18;
+    line-height: 1.16;
     letter-spacing: -0.025em;
     color: #333333;
     margin: 0 0 14px 0;
@@ -263,9 +324,10 @@ st.markdown(
     height: 10px;
   }
   .fg-hero p {
+    font-family: var(--font-body);
     font-size: 14.5px;
     font-weight: 400;
-    line-height: 1.65;
+    line-height: 1.62;
     color: #666666;
     margin: 0 0 18px 0;
     max-width: 470px;
@@ -284,8 +346,9 @@ st.markdown(
     color: #333333;
     padding: 6px 13px;
     border-radius: 999px;
-    font-size: 12px;
-    font-weight: 600;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 500;
     box-shadow: 0 4px 12px rgba(247, 126, 35, 0.08);
   }
 
@@ -329,12 +392,15 @@ st.markdown(
     color: #ffffff;
     border-radius: 999px;
     padding: 4px 11px;
+    font-family: var(--font-display);
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 700;
+    letter-spacing: 0.02em;
   }
   .fg-preview-meta {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10.5px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
     color: #888888;
   }
   .fg-preview-line {
@@ -342,15 +408,18 @@ st.markdown(
     border: 1px solid #ffe4d2;
     border-radius: 12px;
     padding: 10px 12px;
+    font-family: var(--font-body);
     font-size: 13px;
-    line-height: 1.55;
+    font-weight: 400;
+    line-height: 1.6;
     color: #333333;
   }
   .fg-preview-gloss {
     background: #fff1e8;
     border-bottom: 2px solid #f77e23;
     color: #d9620f;
-    font-weight: 600;
+    font-family: var(--font-body);
+    font-weight: 500;
     padding: 1px 6px;
     border-radius: 5px;
   }
@@ -362,7 +431,7 @@ st.markdown(
     border: 1.5px solid #f77e23;
     border-radius: 8px;
     padding: 1px 8px;
-    font-weight: 700;
+    font-weight: 600;
     color: #333333;
   }
   .fg-preview-auto {
@@ -370,9 +439,11 @@ st.markdown(
     color: #ffffff;
     border-radius: 999px;
     padding: 1px 6px;
+    font-family: var(--font-mono);
     font-size: 9px;
-    font-weight: 700;
+    font-weight: 600;
     text-transform: uppercase;
+    letter-spacing: 0.03em;
   }
   .fg-float-badge {
     position: absolute;
@@ -401,15 +472,18 @@ st.markdown(
     flex-shrink: 0;
   }
   .fg-float-title {
+    font-family: var(--font-display);
     font-size: 12px;
     font-weight: 700;
     color: #f77e23;
     line-height: 1.2;
   }
   .fg-float-sub {
+    font-family: var(--font-mono);
     font-size: 10.5px;
+    font-weight: 500;
     color: #555555;
-    line-height: 1.2;
+    line-height: 1.25;
   }
 
   /* 3 Pastel Peach Feature Cards Row (Matches Figma Live Chat / Examination / Competition) */
@@ -443,14 +517,18 @@ st.markdown(
     margin-bottom: 12px;
   }
   .fg-feat-title {
-    font-size: 15px;
+    font-family: var(--font-display);
+    font-size: 15.5px;
     font-weight: 700;
+    letter-spacing: -0.015em;
     color: #333333;
     margin-bottom: 5px;
   }
   .fg-feat-desc {
+    font-family: var(--font-body);
     font-size: 12.5px;
-    line-height: 1.6;
+    font-weight: 400;
+    line-height: 1.62;
     color: #666666;
   }
 
@@ -460,14 +538,17 @@ st.markdown(
     margin: 26px 0 16px;
   }
   .fg-section-head h2 {
+    font-family: var(--font-display);
     font-size: 26px;
-    font-weight: 700;
+    font-weight: 800;
     color: #333333;
     margin: 0 0 4px 0;
     letter-spacing: -0.02em;
   }
   .fg-section-head p {
+    font-family: var(--font-body);
     font-size: 13.5px;
+    line-height: 1.6;
     color: #666666;
     margin: 0;
   }
@@ -504,12 +585,16 @@ st.markdown(
     box-shadow: 0 6px 14px rgba(247, 126, 35, 0.28);
   }
   .fg-join-title {
+    font-family: var(--font-display);
     font-size: 15px;
     font-weight: 700;
+    letter-spacing: -0.015em;
     color: #333333;
   }
   .fg-join-sub {
+    font-family: var(--font-body);
     font-size: 12.5px;
+    line-height: 1.6;
     color: #666666;
   }
 
@@ -540,15 +625,18 @@ st.markdown(
     z-index: 2;
   }
   .fg-page-banner h2 {
+    font-family: var(--font-display);
     margin: 8px 0 4px;
     font-size: 24px;
-    font-weight: 700;
+    font-weight: 800;
     color: #333333;
     letter-spacing: -0.02em;
     line-height: 1.25;
   }
   .fg-page-banner .sub {
+    font-family: var(--font-body);
     font-size: 13.5px;
+    line-height: 1.6;
     color: #666666;
   }
 
@@ -563,8 +651,9 @@ st.markdown(
     height: 52px;
     border-radius: 14px;
     color: #ffffff;
+    font-family: var(--font-display);
     font-size: 16px;
-    font-weight: 700;
+    font-weight: 800;
     letter-spacing: 0.03em;
     display: flex;
     align-items: center;
@@ -587,13 +676,17 @@ st.markdown(
     display: inline-block;
   }
   .fg-course-title {
+    font-family: var(--font-display);
     font-size: 15.5px;
     font-weight: 700;
+    letter-spacing: -0.015em;
     color: #333333;
     line-height: 1.3;
   }
   .fg-course-sub {
+    font-family: var(--font-body);
     font-size: 12.5px;
+    line-height: 1.55;
     color: #666666;
     margin-top: 2px;
   }
@@ -611,9 +704,16 @@ st.markdown(
     gap: 5px;
     padding: 4px 12px;
     border-radius: 999px;
+    font-family: var(--font-display);
     font-size: 11.5px;
     font-weight: 600;
     line-height: 1.35;
+  }
+  .fg-pill-mono {
+    font-family: var(--font-mono) !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.01em;
   }
   .fg-pill-orange { background: #f77e23; color: #ffffff; }
   .fg-pill-peach  { background: #ffe7d6; color: #c7570b; }
@@ -633,8 +733,10 @@ st.markdown(
     background: #fff7f2;
     border: 1px solid #ffe2cf;
     color: #333333;
+    font-family: var(--font-display);
     font-weight: 700;
     font-size: 14px;
+    letter-spacing: -0.01em;
     margin-bottom: 12px;
   }
 
@@ -652,6 +754,7 @@ st.markdown(
     gap: 14px;
   }
   .fg-footer-brand {
+    font-family: var(--font-display);
     font-size: 18px;
     font-weight: 800;
     color: #ffffff;
@@ -659,10 +762,11 @@ st.markdown(
   }
   .fg-footer-brand span { color: #f77e23; }
   .fg-footer-note {
+    font-family: var(--font-body);
     font-size: 12px;
     color: #b5b5b5;
     max-width: 620px;
-    line-height: 1.55;
+    line-height: 1.6;
   }
 
   @media (max-width: 768px) {
@@ -936,9 +1040,23 @@ if st.session_state.full_dark_mode:
     border-color: #2d3545 !important;
     color: #f8fafc !important;
   }
+  .fg-preview-meta, .fg-float-sub { color: #94a3b8 !important; }
+  .fg-preview-gloss { background: #362112 !important; color: #ffa866 !important; }
+  .fg-preview-math { background: #1e2430 !important; color: #f8fafc !important; }
   .fg-card-header { background: #1e2430 !important; border-color: #2d3545 !important; }
   .fg-stat-chip, .fg-pill-white { background: #1e2430 !important; color: #f8fafc !important; border-color: #2d3545 !important; }
   .fg-pill-peach { background: #362112 !important; color: #ffa866 !important; }
+  div[data-testid="stTabs"] button[role="tab"] {
+    background: #1c222d !important;
+    border-color: #364154 !important;
+    color: #cbd5e1 !important;
+  }
+  div[data-testid="stTabs"] button[role="tab"] * { color: #cbd5e1 !important; }
+  div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+    background: #f77e23 !important;
+    border-color: #f77e23 !important;
+  }
+  div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] * { color: #ffffff !important; }
   button[kind="secondary"], div[data-testid="stDownloadButton"] button {
     background: #1c222d !important;
     border-color: #364154 !important;
@@ -950,7 +1068,7 @@ if st.session_state.full_dark_mode:
     border-color: #364154 !important;
     color: #f8fafc !important;
   }
-  label, .stMarkdown, .stCaption, [data-testid="stWidgetLabel"] p { color: #e2e8f0 !important; }
+  label, .stMarkdown, .stCaption, [data-testid="stWidgetLabel"] p, .katex { color: #e2e8f0 !important; }
 </style>
 """,
         unsafe_allow_html=True,
@@ -1279,8 +1397,8 @@ if st.session_state.page == "home":
                         f'    <div class="fg-course-sub">{s["topic"]}</div>'
                         f'    <div class="fg-pill-row" style="margin:6px 0 0;">'
                         f'      <span class="fg-pill {status_cls}">{status_lbl}</span>'
-                        f'      <span class="fg-pill fg-pill-peach">{s["id"]}</span>'
-                        f'      <span class="fg-pill fg-pill-white">{seg_lbl}</span>'
+                        f'      <span class="fg-pill fg-pill-peach fg-pill-mono">{s["id"]}</span>'
+                        f'      <span class="fg-pill fg-pill-white fg-pill-mono">{seg_lbl}</span>'
                         f'    </div>'
                         f'  </div>'
                         f'</div>',
@@ -1337,7 +1455,7 @@ elif st.session_state.page == "create":
         st.markdown(
             page_banner_html(
                 f'<span class="fg-pill fg-pill-orange">RUANGAN SIAP</span>'
-                f'<span class="fg-pill fg-pill-white">{created["id"]}</span>',
+                f'<span class="fg-pill fg-pill-white fg-pill-mono">{created["id"]}</span>',
                 created["course_title"],
                 f'{created["topic"]} · Bagikan QR di bawah ke mahasiswa sebelum mulai bicara!',
             ),
@@ -1539,8 +1657,8 @@ elif st.session_state.page == "host":
 
     st.markdown(
         page_banner_html(
-            f'<span class="fg-pill fg-pill-orange">HOST · {sess["id"]}</span>'
-            f'<span class="fg-pill fg-pill-white">{sess["date"]}</span>',
+            f'<span class="fg-pill fg-pill-orange fg-pill-mono">HOST · {sess["id"]}</span>'
+            f'<span class="fg-pill fg-pill-white fg-pill-mono">{sess["date"]}</span>',
             sess["course_title"],
             sess["topic"],
         ),
@@ -1853,7 +1971,7 @@ elif st.session_state.page == "join":
     if not st.session_state.focus_mode:
         st.markdown(
             page_banner_html(
-                f'{status_pill}<span class="fg-pill fg-pill-white">Room {sess["id"]}</span>',
+                f'{status_pill}<span class="fg-pill fg-pill-white fg-pill-mono">Room {sess["id"]}</span>',
                 sess["course_title"],
                 sess["topic"],
             ),
@@ -2002,8 +2120,8 @@ elif st.session_state.page == "transcript":
 
     st.markdown(
         page_banner_html(
-            f'<span class="fg-pill fg-pill-orange">{sess["id"]}</span>'
-            f'<span class="fg-pill fg-pill-white">{len(captions)} segmen</span>'
+            f'<span class="fg-pill fg-pill-orange fg-pill-mono">{sess["id"]}</span>'
+            f'<span class="fg-pill fg-pill-white fg-pill-mono">{len(captions)} segmen</span>'
             f'{polish_pill}',
             sess["course_title"],
             f'{sess["topic"]} · {sess["date"]}',
@@ -2135,7 +2253,7 @@ elif st.session_state.page == "transcript":
             st.markdown(
                 f'<div class="fg-card-header">'
                 f'  <span>{tr(lang, "formula_sheet_title")}</span>'
-                f'  <span class="fg-pill fg-pill-peach">{len(unique_formulas)} {"rumus" if lang == "id" else "formulas"}</span>'
+                f'  <span class="fg-pill fg-pill-peach fg-pill-mono">{len(unique_formulas)} {"rumus" if lang == "id" else "formulas"}</span>'
                 f'</div>',
                 unsafe_allow_html=True,
             )
@@ -2175,7 +2293,7 @@ elif st.session_state.page == "transcript":
                 st.markdown(
                     f'<div class="fg-card-header">'
                     f'  <span>{tr(lang, "polish_heading")}</span>'
-                    f'  <span class="fg-pill fg-pill-peach">{provider_lbl}</span>'
+                    f'  <span class="fg-pill fg-pill-peach fg-pill-mono">{provider_lbl}</span>'
                     f'</div>',
                     unsafe_allow_html=True,
                 )
