@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import datetime
 import io
+from pathlib import Path
 import re
 import uuid
 from urllib.parse import parse_qs, urlparse
@@ -28,8 +29,11 @@ from frontend.i18n import tr
 
 load_dotenv()
 
+_ICON_PATH = Path(__file__).resolve().parent / "frontend" / "assets" / "lecturelens_logo_icon.png"
+
 st.set_page_config(
     page_title="LectureLens — Teks Kuliah Langsung",
+    page_icon=str(_ICON_PATH) if _ICON_PATH.exists() else None,
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -807,12 +811,22 @@ def subject_visual(title: str) -> tuple[str, str]:
     return SUBJECT_PALETTES[idx], mono
 
 
-BRAND_SVG = """
-<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <path d="M4 5V19H11" stroke="#333333" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M13 5V19H20" stroke="#F77E23" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-"""
+def _load_brand_logo_html() -> str:
+    if _ICON_PATH.exists():
+        b64 = base64.b64encode(_ICON_PATH.read_bytes()).decode("ascii")
+        return (
+            f'<img src="data:image/png;base64,{b64}" alt="LectureLens" '
+            f'style="width:32px;height:32px;display:block;object-fit:contain;" />'
+        )
+    return (
+        '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+        '<path d="M4 5V19H11" stroke="#333333" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<path d="M13 5V19H20" stroke="#F77E23" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
+        "</svg>"
+    )
+
+
+BRAND_SVG = _load_brand_logo_html()
 
 UNDERLINE_SVG = """
 <svg viewBox="0 0 180 12" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" aria-hidden="true">
