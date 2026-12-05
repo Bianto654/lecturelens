@@ -30,12 +30,14 @@ lecturelens-py/
 │       ├── refinement_service.py     # Google Gemini Flash API + rule-based ID/EN spoken math & fuzzy glossary
 │       ├── polish_service.py         # Post-session async academic transcript polish (Gemini Flash + local fallback)
 │       ├── summary_service.py        # Transcript-grounded post-session summary (Gemini Flash)
-│       └── export_service.py         # .docx (python-docx), .pdf (ReportLab), .txt exporters
+│       ├── quiz_service.py           # Transcript-grounded self-check quiz, flashcards & glossary definitions
+│       └── export_service.py         # .docx (python-docx), Unicode .pdf (ReportLab), .srt, .vtt, .md, .txt
 ├── frontend/
 │   ├── api_client.py                 # Typed httpx client for FastAPI backend + automatic cloud fallback
 │   ├── local_backend.py              # Standalone embedded backend adapter for zero-cost Streamlit Cloud
 │   ├── bidi_mic.py                   # Bidirectional st.components.v2 huge tactile live mic & direct QR card
 │   ├── components.py                 # Live WebSocket + KaTeX Host & Student HTML components
+│   ├── presets.py                    # Built-in bilingual STEM course glossary presets
 │   └── i18n.py                       # Indonesian (default) & English UI labels
 ├── supabase/
 │   └── schema.sql                    # PostgreSQL DDL for Supabase SQL Editor
@@ -47,8 +49,8 @@ lecturelens-py/
 ├── glossary_calculus1_integral_tak_tentu.txt  # Sample bilingual Calculus 1 glossary (.txt)
 ├── streamlit_app.py                  # Streamlit Community Cloud entry point
 ├── render.yaml                       # Render backend deployment blueprint
-├── requirements.txt                  # Full backend + frontend dependencies
-├── requirements-frontend.txt         # Lightweight Streamlit Cloud requirements
+├── requirements.txt                  # Streamlit Cloud & embedded frontend dependencies
+├── requirements-backend.txt          # FastAPI, WebSockets, Faster-Whisper & pytest backend dependencies
 └── .env.example                      # Environment variable template
 ```
 
@@ -59,8 +61,8 @@ lecturelens-py/
 ### 1. Setup Virtual Environment & Install Packages
 ```bash
 python -m venv .venv
-# Windows PowerShell:
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+# Windows PowerShell (installs both Streamlit frontend and FastAPI/Faster-Whisper backend packages):
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-backend.txt
 ```
 
 ### 2. Configure Environment Variables
@@ -68,6 +70,7 @@ Copy `.env.example` to `.env`:
 - Add **`DATABASE_URL`** from Supabase PostgreSQL *(or leave blank to run immediately with local SQLite `./data/lecturelens.db`)*.
 - Add **`GEMINI_API_KEY`** from Google AI Studio for Gemini Flash refinement & summaries.
 - Adjust **`WHISPER_MODEL_SIZE`** (`large-v3-turbo` on GPU/server, or `base`/`small` for fast CPU laptops).
+- Keep **`ALLOW_BULK_DELETE=false`** on shared or public demos *(set `true` locally if you want the bulk history wipe option visible)*.
 
 ### 3. Run FastAPI Backend (Terminal 1)
 ```bash
