@@ -19,13 +19,17 @@ from backend.models import (
 )
 from backend.services.export_service import (
     build_docx_bytes,
+    build_md_bytes,
     build_pdf_bytes,
+    build_srt_bytes,
     build_txt_bytes,
+    build_vtt_bytes,
 )
 from backend.services.polish_service import (
     run_polish_for_session_threadsafe,
     trigger_background_polish_thread,
 )
+from backend.services.quiz_service import generate_quiz_and_flashcards
 from backend.services.refinement_service import refine_caption
 from backend.services.summary_service import generate_grounded_summary
 
@@ -202,6 +206,14 @@ class EmbeddedLectureLensAPI:
                         should_polish = True
             if payload.get("language"):
                 sess.language = payload["language"]
+            if "glossary" in payload and payload["glossary"] is not None:
+                db.execute(delete(GlossaryTerm).where(GlossaryTerm.session_id == sess.id))
+                seen_terms: set[str] = set()
+                for raw_term in payload["glossary"]:
+                    term = str(raw_term).strip()
+                    if term and term.lower() not in seen_terms:
+                        seen_terms.add(term.lower())
+                        db.add(GlossaryTerm(session_id=sess.id, term=term))
             db.commit()
             db.refresh(sess)
             serialized = _serialize_session(db, sess)
@@ -278,6 +290,56 @@ class EmbeddedLectureLensAPI:
             db.commit()
             db.refresh(row)
             return _serialize_caption(row)
+
+    def update_caption(
+        self, session_id: str, seq: int, raw_text: str
+    ) -> dict[str, Any]:
+        sid = session_id.upper()
+        with SessionLocal() as db:
+            sess = db.get(LectureSession, sid)
+            if not sess:
+                raise ValueError("Session not found")
+            row = db.scalar(
+                select(TranscriptSegment).where(
+                    TranscriptSegment.session_id == sid, TranscriptSegment.seq == seq
+                )
+            )
+            if not row:
+                raise ValueError("Caption not found")
+            glossary = [g.term for g in sess.glossaries]
+            refined = refine_caption(
+                raw_text=raw_text.strip(),
+                course_title=sess.course_title,
+                topic=sess.topic,
+                glossary=glossary,
+                language=row.language or sess.language,
+                confidence=1.0,
+                use_gemini=False,
+            )
+            row.raw_text = refined.raw_text
+            row.processed_text = refined.processed_text
+            row.segments_json = json.dumps(refined.segments, ensure_ascii=False)
+            row.formulas_json = json.dumps(refined.formulas, ensure_ascii=False)
+            row.glossary_matches_json = json.dumps(
+                refined.glossary_matches, ensure_ascii=False
+            )
+            row.is_unclear = refined.is_unclear
+            row.refined_by = "host-edited"
+            db.commit()
+            db.refresh(row)
+            return _serialize_caption(row)
+
+    def delete_caption(self, session_id: str, seq: int) -> None:
+        sid = session_id.upper()
+        with SessionLocal() as db:
+            row = db.scalar(
+                select(TranscriptSegment).where(
+                    TranscriptSegment.session_id == sid, TranscriptSegment.seq == seq
+                )
+            )
+            if row:
+                db.delete(row)
+                db.commit()
 
     def transcribe_audio_file(
         self,
@@ -368,6 +430,25 @@ class EmbeddedLectureLensAPI:
             "provider": provider,
         }
 
+    def generate_quiz(self, session_id: str) -> dict[str, Any]:
+        sess = self.get_session(session_id)
+        if not sess:
+            raise ValueError("Session not found")
+        captions = self.list_captions(session_id)
+        res = generate_quiz_and_flashcards(
+            sess["course_title"],
+            sess["topic"],
+            sess["glossary"],
+            captions,
+            sess["language"],
+        )
+        return {
+            "session_id": session_id.upper(),
+            "questions": res.get("questions") or [],
+            "flashcards": res.get("flashcards") or [],
+            "provider": res.get("provider") or "local",
+        }
+
     def polish_transcript(self, session_id: str, wait: bool = True) -> dict[str, Any]:
         sid = session_id.upper()
         sess = self.get_session(sid)
@@ -410,4 +491,10 @@ class EmbeddedLectureLensAPI:
             return build_docx_bytes(sess, captions)
         if fmt == "pdf":
             return build_pdf_bytes(sess, captions)
+        if fmt == "srt":
+            return build_srt_bytes(sess, captions)
+        if fmt == "vtt":
+            return build_vtt_bytes(sess, captions)
+        if fmt == "md":
+            return build_md_bytes(sess, captions)
         return build_txt_bytes(sess, captions)

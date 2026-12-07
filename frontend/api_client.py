@@ -122,6 +122,24 @@ class LectureLensAPI:
         r.raise_for_status()
         return r.json()
 
+    def update_caption(
+        self, session_id: str, seq: int, raw_text: str
+    ) -> dict[str, Any]:
+        r = httpx.patch(
+            f"{self.base_url}/api/sessions/{session_id}/captions/{seq}",
+            json={"raw_text": raw_text, "use_gemini": False},
+            timeout=20.0,
+        )
+        r.raise_for_status()
+        return r.json()
+
+    def delete_caption(self, session_id: str, seq: int) -> None:
+        r = httpx.delete(
+            f"{self.base_url}/api/sessions/{session_id}/captions/{seq}",
+            timeout=10.0,
+        )
+        r.raise_for_status()
+
     def transcribe_audio_file(
         self,
         session_id: str,
@@ -142,6 +160,13 @@ class LectureLensAPI:
     def generate_summary(self, session_id: str) -> dict[str, Any]:
         r = httpx.post(
             f"{self.base_url}/api/sessions/{session_id}/summary", timeout=60.0
+        )
+        r.raise_for_status()
+        return r.json()
+
+    def generate_quiz(self, session_id: str) -> dict[str, Any]:
+        r = httpx.post(
+            f"{self.base_url}/api/sessions/{session_id}/quiz", timeout=60.0
         )
         r.raise_for_status()
         return r.json()

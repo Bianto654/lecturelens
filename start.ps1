@@ -6,7 +6,7 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Py = Join-Path $Root ".venv\Scripts\python.exe"
 
 if (-not (Test-Path $Py)) {
-    Write-Error "Virtualenv not found at $Py. Run: python -m venv .venv && .\.venv\Scripts\python.exe -m pip install -r requirements.txt"
+    Write-Error "Virtualenv not found at $Py. Run: python -m venv .venv; .\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-backend.txt"
 }
 
 Write-Host "Starting FastAPI + WebSockets backend on http://127.0.0.1:8000 ..." -ForegroundColor Cyan
